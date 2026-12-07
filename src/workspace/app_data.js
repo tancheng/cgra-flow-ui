@@ -41,7 +41,7 @@ const appData = (() => {
           sramBanks: 16,
           perCgraRows: PE_ROWS,
           perCgraColumns: PE_COLUMNS,
-          configMemoryEntries: 8,
+          configMemoryEntries: 16,
           router: {
             id: `router-${row}-${col}`
           },

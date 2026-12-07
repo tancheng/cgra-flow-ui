@@ -469,9 +469,16 @@ async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath) {
       throw new Error(`Benchmark timed out after ${DIRECT_TIMEOUT_MS}ms`);
     }
 
-    const stderrTail = (error.stderr || '').trim().slice(-500);
-    if (stderrTail) {
-      const enriched = new Error(`mlir-neura-opt failed for ${benchmark}: ${stderrTail}`);
+    const rawStderr = (error.stderr || '').trim();
+    if (rawStderr) {
+      const beforeStack = rawStderr.split(/\nPLEASE submit a bug report|\nStack dump:/)[0].trim();
+      const diagnosticLines = beforeStack
+        .split('\n')
+        .filter((line) => /\berror:|Assertion\b|failed|Failed|Cannot\b/i.test(line))
+        .slice(-4)
+        .join(' | ');
+      const summary = (diagnosticLines || beforeStack.slice(-500)).slice(-500);
+      const enriched = new Error(`mlir-neura-opt failed for ${benchmark}: ${summary}`);
       enriched.stderr = error.stderr;
       throw enriched;
     }
