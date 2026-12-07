@@ -22,7 +22,7 @@ env:
 
 jobs:
   build-and-push:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Free up runner disk space
         run: |
@@ -54,6 +54,8 @@ jobs:
       - name: Build slim runner image
         run: |
           docker build \
+            --provenance=false \
+            --sbom=false \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             --label "org.opencontainers.image.description=Slim CGRA Flow mapping runner for cloud deployment" \
             -t "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest" \

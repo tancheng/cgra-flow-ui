@@ -81,6 +81,9 @@ RUN npm ci --omit=dev
 # ============================================
 FROM ubuntu:24.04 AS runtime
 
+LABEL org.opencontainers.image.source="https://github.com/tancheng/cgra-flow-ui" \
+      org.opencontainers.image.description="Slim CGRA Flow mapping runner for cloud deployment"
+
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
