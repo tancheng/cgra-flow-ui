@@ -75,6 +75,13 @@ const mainLayout = {
   }
 };
 
+const RUNNER_URL = (import.meta.env.VITE_RUNNER_URL || '').replace(/\/+$/, '');
+
+const wakeCloudRunner = () => {
+  if (!RUNNER_URL) return;
+  fetch(`${RUNNER_URL}/ping`, { mode: 'no-cors' }).catch(() => {});
+};
+
 const cloneAppData = (data) => {
   const cloned = JSON.parse(JSON.stringify(data));
   if (cloned?.architecture) {
@@ -104,6 +111,11 @@ function Workspace() {
   const [demoMode, setDemoMode] = useState(
     () => import.meta.env.VITE_DEMO_MODE === 'true'
   );
+  useEffect(() => {
+    if (demoMode) {
+      wakeCloudRunner();
+    }
+  }, [demoMode]);
   const handleSverilogSuccess = useCallback(() => setSverilogDone(true), []);
   // Benchmark index loaded from public/benchmark_ops_index.json
   const [benchmarkIndex, setBenchmarkIndex] = useState(null);
@@ -809,6 +821,7 @@ function Workspace() {
       // Optimistically update the lock state immediately
       setPendingJob(newJob);
       setLatestMappingJob(newJob);
+      wakeCloudRunner();
       showSuccess('Mapping job queued successfully');
     }
   }, [projectId, isLocked, appState, getSelectedBenchmarkNames, showError, showSuccess, benchmarkIndex, showConfirm]);
