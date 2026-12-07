@@ -1,16 +1,21 @@
 import PropTypes from 'prop-types';
-import { Box, Divider, Grid, Typography } from '@mui/material';
+import { Alert, Box, Divider, Grid, Typography } from '@mui/material';
 import TestsPanel from './verification/TestsPanel';
 import SverilogPanel from './verification/SverilogPanel';
 
-function VerificationTab({ architecture, projectId, onSverilogSuccess }) {
+function VerificationTab({ architecture, projectId, onSverilogSuccess, demoMode = false }) {
 
   return (
-    <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box' }}>
-      <Grid container spacing={2} sx={{ height: '100%' }}>
+    <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {demoMode && (
+        <Alert severity="info">
+          Online Demo Mode: Verilator verification tests and SVerilog generation require the local Docker runner and are disabled here. Use Design &amp; Mapping in the cloud demo, or toggle off Online Demo when connected to a local Docker runner.
+        </Alert>
+      )}
+      <Grid container spacing={2} sx={{ flex: 1, minHeight: 0 }}>
         <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
           <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>Tests</Typography>
-          <TestsPanel projectId={projectId} />
+          <TestsPanel projectId={projectId} demoMode={demoMode} />
         </Grid>
         <Divider orientation="vertical" flexItem />
         <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
@@ -19,6 +24,7 @@ function VerificationTab({ architecture, projectId, onSverilogSuccess }) {
             architecture={architecture}
             projectId={projectId}
             onSverilogSuccess={onSverilogSuccess}
+            demoMode={demoMode}
           />
         </Grid>
       </Grid>
@@ -30,6 +36,7 @@ VerificationTab.propTypes = {
   architecture: PropTypes.object,
   projectId: PropTypes.string,
   onSverilogSuccess: PropTypes.func,
+  demoMode: PropTypes.bool,
 };
 
 export default VerificationTab;

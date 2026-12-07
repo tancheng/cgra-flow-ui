@@ -19,13 +19,14 @@ import {
   Paper,
   InputAdornment,
   IconButton,
+  Tooltip,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ReportPanel from './verification/ReportPanel';
 import { submitLayoutJob, subscribeToJob } from './services/verificationService';
 
-function LayoutTab({ projectId, sverilogReady }) {
+function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   const [sdcPath, setSdcPath] = useState('');
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
@@ -53,6 +54,7 @@ function LayoutTab({ projectId, sverilogReady }) {
   };
 
   const handleRun = async () => {
+    if (demoMode) return;
     setJobStatus('queued');
     setJobProgress(0);
     setJobStage('');
@@ -104,8 +106,13 @@ function LayoutTab({ projectId, sverilogReady }) {
   }, [jobId]);
 
   return (
-    <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box' }}>
-      <Grid container spacing={2} sx={{ height: '100%' }}>
+    <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {demoMode && (
+        <Alert severity="info">
+          Online Demo Mode: Yosys synthesis (Area/Power) and OpenROAD Place &amp; Route require the local Docker runner and are disabled here. Use Design &amp; Mapping in the cloud demo, or toggle off Online Demo when connected to a local Docker runner.
+        </Alert>
+      )}
+      <Grid container spacing={2} sx={{ flex: 1, minHeight: 0 }}>
         {/* Left column: Report Area/Power */}
         <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
           <Accordion defaultExpanded>
@@ -116,6 +123,7 @@ function LayoutTab({ projectId, sverilogReady }) {
               <ReportPanel
                 projectId={projectId}
                 sverilogReady={sverilogReady}
+                demoMode={demoMode}
               />
             </AccordionDetails>
           </Accordion>
@@ -154,14 +162,15 @@ function LayoutTab({ projectId, sverilogReady }) {
               label="Constraint (constraint.sdc)"
               placeholder="Click to select constraint.sdc..."
               value={sdcPath}
-              onClick={() => sdcInputRef.current.click()}
-              inputProps={{ readOnly: true, style: { cursor: 'pointer' } }}
+              disabled={demoMode}
+              onClick={() => !demoMode && sdcInputRef.current.click()}
+              inputProps={{ readOnly: true, style: { cursor: demoMode ? 'not-allowed' : 'pointer' } }}
               fullWidth
               size="small"
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => sdcInputRef.current.click()}>
+                    <IconButton size="small" disabled={demoMode} onClick={() => !demoMode && sdcInputRef.current.click()}>
                       <FolderOpenIcon fontSize="small" />
                     </IconButton>
                   </InputAdornment>
@@ -173,14 +182,15 @@ function LayoutTab({ projectId, sverilogReady }) {
               label="Config (config.mk)"
               placeholder="Click to select config.mk..."
               value={mkPath}
-              onClick={() => mkInputRef.current.click()}
-              inputProps={{ readOnly: true, style: { cursor: 'pointer' } }}
+              disabled={demoMode}
+              onClick={() => !demoMode && mkInputRef.current.click()}
+              inputProps={{ readOnly: true, style: { cursor: demoMode ? 'not-allowed' : 'pointer' } }}
               fullWidth
               size="small"
               InputProps={{
                 endAdornment: (
                   <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => mkInputRef.current.click()}>
+                    <IconButton size="small" disabled={demoMode} onClick={() => !demoMode && mkInputRef.current.click()}>
                       <FolderOpenIcon fontSize="small" />
                     </IconButton>
                   </InputAdornment>
@@ -188,7 +198,7 @@ function LayoutTab({ projectId, sverilogReady }) {
               }}
             />
 
-            <FormControl fullWidth size="small">
+            <FormControl fullWidth size="small" disabled={demoMode}>
               <InputLabel>Process</InputLabel>
               <Select
                 value={process}
@@ -202,13 +212,20 @@ function LayoutTab({ projectId, sverilogReady }) {
             </FormControl>
 
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Button
-                variant="contained"
-                onClick={handleRun}
-                disabled={jobStatus === 'queued' || jobStatus === 'running'}
+              <Tooltip
+                title={demoMode ? 'OpenROAD Place & Route is only available with a local Docker runner' : ''}
+                disableHoverListener={!demoMode}
               >
-                RTL → Layout
-              </Button>
+                <span style={{ display: 'inline-block' }}>
+                  <Button
+                    variant="contained"
+                    onClick={handleRun}
+                    disabled={demoMode || jobStatus === 'queued' || jobStatus === 'running'}
+                  >
+                    RTL → Layout
+                  </Button>
+                </span>
+              </Tooltip>
             </Box>
 
             {(jobStatus === 'queued' || jobStatus === 'running') && (
@@ -280,6 +297,7 @@ function LayoutTab({ projectId, sverilogReady }) {
 LayoutTab.propTypes = {
   projectId: PropTypes.string,
   sverilogReady: PropTypes.bool,
+  demoMode: PropTypes.bool,
 };
 
 export default LayoutTab;

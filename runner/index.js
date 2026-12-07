@@ -5,6 +5,7 @@
  * Uses Supabase service role for cross-user access.
  */
 
+import http from 'http'
 import { createClient } from '@supabase/supabase-js'
 import { config } from 'dotenv'
 import { claimNextJob, completeJob, failJob, executeJobFake, executeJob } from './jobProcessor.js'
@@ -18,7 +19,9 @@ const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY
 const RUNNER_ID = process.env.RUNNER_ID || `runner-${Date.now()}`
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '5000', 10)
 const RUNNER_MODE = process.env.RUNNER_MODE || 'fake' // 'fake' or 'real'
+const RUNNER_EXECUTION_MODE = (process.env.RUNNER_EXECUTION_MODE || 'docker').toLowerCase()
 const RUNNER_PROJECT_ID = process.env.RUNNER_PROJECT_ID || null
+const PORT = parseInt(process.env.PORT || '7860', 10)
 
 // Validate required environment variables
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
@@ -38,13 +41,60 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 // State
 let isRunning = true
 let currentJob = null
+const startedAt = new Date().toISOString()
+let lastPollAt = null
+let lastPollOk = false
+let lastPollError = null
+let jobsProcessed = 0
+let jobsFailed = 0
+
+/**
+ * Lightweight HTTP server for health checks (/health, /ping) required by Render / cloud hosts
+ */
+const healthServer = http.createServer((req, res) => {
+  const urlPath = (req.url || '/').split('?')[0]
+
+  if (urlPath === '/ping') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, status: 'pong', timestamp: new Date().toISOString() }))
+    return
+  }
+
+  if (urlPath === '/health' || urlPath === '/') {
+    const payload = {
+      status: 'ok',
+      runner_id: RUNNER_ID,
+      runner_mode: RUNNER_MODE,
+      execution_mode: RUNNER_EXECUTION_MODE,
+      started_at: startedAt,
+      uptime_seconds: Math.floor(process.uptime()),
+      busy: currentJob !== null,
+      current_job_id: currentJob?.id || null,
+      last_poll_at: lastPollAt,
+      last_poll_ok: lastPollOk,
+      last_poll_error: lastPollError,
+      jobs_processed: jobsProcessed,
+      jobs_failed: jobsFailed
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(payload))
+    return
+  }
+
+  res.writeHead(404, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ error: 'Not found' }))
+})
+
+healthServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`Health server listening on 0.0.0.0:${PORT} (/health, /ping)`)
+})
 
 /**
  * Main polling loop
  */
 async function runLoop() {
   console.log(`Runner ${RUNNER_ID} started`)
-  console.log(`Mode: ${RUNNER_MODE}`)
+  console.log(`Mode: ${RUNNER_MODE} (execution: ${RUNNER_EXECUTION_MODE})`)
   console.log(`Polling interval: ${POLL_INTERVAL_MS}ms`)
   if (RUNNER_PROJECT_ID) {
     console.log(`Project scope: ${RUNNER_PROJECT_ID}`)
@@ -55,6 +105,9 @@ async function runLoop() {
     try {
       // Try to claim a job
       const job = await claimNextJob(supabase, RUNNER_ID, RUNNER_PROJECT_ID)
+      lastPollAt = new Date().toISOString()
+      lastPollOk = true
+      lastPollError = null
 
       if (job) {
         currentJob = job
@@ -72,6 +125,7 @@ async function runLoop() {
 
           // Mark as completed
           await completeJob(supabase, job.id, resultInfo)
+          jobsProcessed += 1
           console.log(`  ✓ Job completed successfully\n`)
         } catch (execError) {
           // Mark as failed
@@ -81,6 +135,7 @@ async function runLoop() {
           }
           // Use execError.jobInfo which contains job_package from the finally block
           await failJob(supabase, job.id, execError.message, execError.jobInfo || {})
+          jobsFailed += 1
           console.log('')
         }
 
@@ -90,6 +145,9 @@ async function runLoop() {
         await sleep(POLL_INTERVAL_MS)
       }
     } catch (error) {
+      lastPollAt = new Date().toISOString()
+      lastPollOk = false
+      lastPollError = error.message
       console.error(`Error in run loop: ${error.message}`)
       // Wait before retrying on error
       await sleep(POLL_INTERVAL_MS)
@@ -110,6 +168,8 @@ function sleep(ms) {
 async function shutdown(signal) {
   console.log(`\nReceived ${signal}, shutting down gracefully...`)
   isRunning = false
+
+  healthServer.close()
 
   if (currentJob) {
     console.log(`Waiting for current job ${currentJob.id} to complete...`)

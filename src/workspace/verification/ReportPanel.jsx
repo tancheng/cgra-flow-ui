@@ -43,7 +43,7 @@ MetricValue.propTypes = {
   unit: PropTypes.string,
 };
 
-function ReportPanel({ projectId, sverilogReady }) {
+function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
   const [status, setStatus] = useState('idle');
   const [progress, setProgress] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -81,9 +81,9 @@ function ReportPanel({ projectId, sverilogReady }) {
   }, [stopTimer]);
 
   const isInFlight = status === 'pending' || status === 'running';
-  // Synthesis is always allowed: if no SVerilog job has run yet, the executor
+  // Synthesis is always allowed in full mode: if no SVerilog job has run yet, the executor
   // falls back to the bundled default_design.v baked into the Docker image.
-  const canSynthesize = !!projectId && !isInFlight;
+  const canSynthesize = !demoMode && !!projectId && !isInFlight;
 
   const handleSynthesize = useCallback(async () => {
     if (!canSynthesize) return;
@@ -173,13 +173,19 @@ function ReportPanel({ projectId, sverilogReady }) {
     </Button>
   );
 
+  const tooltipTitle = demoMode
+    ? 'Yosys synthesis (Area/Power) is only available with a local Docker runner'
+    : !sverilogReady
+      ? 'No SVerilog generated yet — will use the bundled default design for synthesis'
+      : '';
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
 
-      {/* Synthesize button — tooltip hints about default design when SVerilog not yet generated */}
-      {!sverilogReady ? (
+      {/* Synthesize button — tooltip hints about demo mode or default design */}
+      {tooltipTitle ? (
         <Tooltip
-          title="No SVerilog generated yet — will use the bundled default design for synthesis"
+          title={tooltipTitle}
           placement="top"
         >
           <span style={{ display: 'inline-block' }}>{synthesizeButton}</span>
@@ -319,6 +325,7 @@ function ReportPanel({ projectId, sverilogReady }) {
 ReportPanel.propTypes = {
   projectId: PropTypes.string,
   sverilogReady: PropTypes.bool,
+  demoMode: PropTypes.bool,
 };
 
 export default ReportPanel;

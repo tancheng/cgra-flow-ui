@@ -42,16 +42,49 @@ const supabase = createClient(
  * Configuration
  */
 const JOBS_DIR = process.env.JOBS_DIR || './jobs';
+const RUNNER_EXECUTION_MODE = (process.env.RUNNER_EXECUTION_MODE || 'docker').toLowerCase();
+const MLIR_NEURA_OPT_PATH =
+  process.env.MLIR_NEURA_OPT_PATH || '/usr/local/bin/mlir-neura-opt';
+const DIRECT_BENCHMARKS_DIR =
+  process.env.DIRECT_BENCHMARKS_DIR || '/opt/benchmarks';
 const DOCKER_IMAGE = process.env.DOCKER_IMAGE || 'cgra/cgra-flow:web-ui';
 const DOCKER_TIMEOUT_MS = parseInt(process.env.DOCKER_TIMEOUT_MS || '600000', 10); // 10 minutes
+const DIRECT_TIMEOUT_MS = parseInt(
+  process.env.DIRECT_TIMEOUT_MS || String(DOCKER_TIMEOUT_MS),
+  10
+);
 // Verilog generation involves PyMTL3 → Verilog translation + Verilator compilation, which can
 // take 30+ minutes for large CGRAs. Use a separate (longer) timeout.
 const VERILOG_DOCKER_TIMEOUT_MS = parseInt(process.env.VERILOG_DOCKER_TIMEOUT_MS || '3600000', 10); // 60 minutes
 
+// Precompiled benchmark configuration for direct mode (mirrors pinned dataflow/neura e2e tests)
+const DIRECT_BENCHMARK_CONFIGS = {
+  bicg: {
+    mlirFile: 'bicg.mlir',
+    dotFile: 'bicg_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
+  fir: {
+    mlirFile: 'fir.mlir',
+    dotFile: 'fir_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
+  histogram: {
+    mlirFile: 'histogram.mlir',
+    dotFile: 'histogram_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic backtrack-config=customized'
+  },
+  relu: {
+    mlirFile: 'relu.mlir',
+    dotFile: 'relu_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  }
+};
+
 // Validate Docker image name to prevent shell injection
 // Valid format: [registry/][namespace/]name[:tag]
 const DOCKER_IMAGE_PATTERN = /^[a-z0-9][a-z0-9._/:@-]*$/i;
-if (!DOCKER_IMAGE_PATTERN.test(DOCKER_IMAGE)) {
+if (RUNNER_EXECUTION_MODE !== 'direct' && !DOCKER_IMAGE_PATTERN.test(DOCKER_IMAGE)) {
   throw new Error(`Invalid DOCKER_IMAGE format: "${DOCKER_IMAGE}". Image name contains invalid characters.`);
 }
 const GRAPH_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'job-artifacts';
@@ -186,8 +219,12 @@ export async function executeMappingJob(job) {
   await fs.writeFile(archYamlPath, yamlContent, 'utf8');
   console.log(`  ✓ Converted to architecture.yaml`);
 
-  // Step 4: Verify Docker image exists
-  await verifyDockerImage();
+  // Step 4: Verify execution toolchain
+  if (RUNNER_EXECUTION_MODE === 'direct') {
+    await verifyDirectToolchain();
+  } else {
+    await verifyDockerImage();
+  }
 
   // Ensure storage bucket exists (best-effort)
   await ensureGraphBucket();
@@ -195,14 +232,16 @@ export async function executeMappingJob(job) {
   // Step 5: Process each benchmark
   const benchmarks = job.info.benchmarks || [];
 
-  console.log(`  Processing ${benchmarks.length} benchmark(s)...`);
+  console.log(`  Processing ${benchmarks.length} benchmark(s) (mode: ${RUNNER_EXECUTION_MODE})...`);
 
   try {
     for (const benchmark of benchmarks) {
       console.log(`\n  → Benchmark: ${benchmark}`);
 
       try {
-        const benchmarkResult = await processBenchmark(jobDir, job.id, benchmark, archYamlPath);
+        const benchmarkResult = RUNNER_EXECUTION_MODE === 'direct'
+          ? await processBenchmarkDirect(jobDir, job.id, benchmark, archYamlPath)
+          : await processBenchmark(jobDir, job.id, benchmark, archYamlPath);
         results[benchmark] = {
           status: 'success',
           ...benchmarkResult
@@ -264,6 +303,9 @@ export async function executeMappingJob(job) {
       jobInfo.job_package = jobPackage;
       caughtError.jobInfo = jobInfo;
     }
+    if (RUNNER_EXECUTION_MODE === 'direct') {
+      await cleanupJobDirectory(jobDir);
+    }
   }
 
   if (caughtError) {
@@ -286,6 +328,20 @@ async function setupJobDirectory(jobDir) {
 }
 
 /**
+ * Verify mlir-neura-opt binary exists in direct execution mode
+ */
+async function verifyDirectToolchain() {
+  try {
+    await fs.access(MLIR_NEURA_OPT_PATH);
+  } catch {
+    throw new Error(
+      `mlir-neura-opt binary not found at "${MLIR_NEURA_OPT_PATH}". ` +
+      'Set MLIR_NEURA_OPT_PATH or run inside the cgra-flow-runner image.'
+    );
+  }
+}
+
+/**
  * Verify Docker image exists
  */
 async function verifyDockerImage() {
@@ -296,6 +352,131 @@ async function verifyDockerImage() {
       `Docker image "${DOCKER_IMAGE}" not found. ` +
       `Build it from the cgra-flow-docker directory using: docker build -t ${DOCKER_IMAGE} .`
     );
+  }
+}
+
+/**
+ * Process a single benchmark by invoking mlir-neura-opt directly on precompiled MLIR.
+ */
+async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath) {
+  const benchCfg = DIRECT_BENCHMARK_CONFIGS[benchmark];
+  if (!benchCfg) {
+    throw new Error(
+      `Unsupported benchmark "${benchmark}" in direct mode. Supported benchmarks: ${Object.keys(DIRECT_BENCHMARK_CONFIGS).join(', ')}`
+    );
+  }
+
+  const benchmarkDir = path.join(jobDir, 'benchmarks', benchmark);
+  await fs.mkdir(benchmarkDir, { recursive: true });
+  const absoluteBenchmarkDir = path.resolve(benchmarkDir);
+  const absoluteArchYamlPath = path.resolve(archYamlPath);
+
+  // Copy architecture.yaml into benchmark directory for archival in job package
+  await fs.copyFile(absoluteArchYamlPath, path.join(benchmarkDir, 'architecture.yaml'));
+
+  const precompiledDir = path.join(DIRECT_BENCHMARKS_DIR, benchmark);
+  const inputMlirPath = path.join(precompiledDir, benchCfg.mlirFile);
+  try {
+    await fs.access(inputMlirPath);
+  } catch {
+    throw new Error(`Precompiled MLIR file not found: ${inputMlirPath}`);
+  }
+
+  // Copy precompiled dataflow DOT graph into benchmark directory if available
+  const precompiledDotPath = path.join(precompiledDir, benchCfg.dotFile);
+  const localDotPath = path.join(benchmarkDir, `${benchmark}_kernel.dot`);
+  try {
+    await fs.copyFile(precompiledDotPath, localDotPath);
+  } catch {
+    console.warn(`    ⚠️  Precompiled DOT file not found at ${precompiledDotPath}`);
+  }
+
+  const mappingMlirPath = path.join(absoluteBenchmarkDir, `${benchmark}_mapping.mlir`);
+  const args = [
+    inputMlirPath,
+    '--assign-accelerator',
+    '--lower-llvm-to-neura',
+    '--promote-func-arg-to-const',
+    '--fold-constant',
+    '--canonicalize-live-in',
+    '--leverage-predicated-value',
+    '--transform-ctrl-to-data-flow',
+    '--fold-constant',
+    '--insert-data-mov',
+    `--map-to-accelerator=${benchCfg.mapToAcceleratorOpts}`,
+    `--architecture-spec=${absoluteArchYamlPath}`,
+    '--generate-code',
+    '-o',
+    mappingMlirPath
+  ];
+
+  console.log(`    Running direct: ${MLIR_NEURA_OPT_PATH} ${inputMlirPath} (--map-to-accelerator=${benchCfg.mapToAcceleratorOpts})`);
+
+  const startTime = Date.now();
+
+  try {
+    const { stdout, stderr } = await execFileAsync(MLIR_NEURA_OPT_PATH, args, {
+      cwd: absoluteBenchmarkDir,
+      timeout: DIRECT_TIMEOUT_MS,
+      maxBuffer: 10 * 1024 * 1024
+    });
+
+    const executionTime = Date.now() - startTime;
+
+    await fs.writeFile(path.join(benchmarkDir, 'stdout.txt'), stdout, 'utf8');
+    await fs.writeFile(path.join(benchmarkDir, 'stderr.txt'), stderr, 'utf8');
+    await convertDotFilesWithGraphviz(benchmarkDir, benchmark);
+    const graphUploads = await uploadGraphJsonFiles(jobId, benchmark, benchmarkDir);
+    const instructionFile = await uploadInstructionsFile(jobId, benchmark, benchmarkDir);
+
+    let mappingMlirContent = '';
+    try {
+      mappingMlirContent = await fs.readFile(mappingMlirPath, 'utf8');
+    } catch {
+      // Fallback to stdout/stderr parsing below
+    }
+
+    const combinedOutput = `${mappingMlirContent}\n${stdout}\n${stderr}`;
+    const compiledIiMatch = combinedOutput.match(/compiled_ii\s*=\s*(\d+)/);
+    const recMiiMatch = combinedOutput.match(/rec_mii\s*=\s*(\d+)/);
+    const resMiiMatch = combinedOutput.match(/res_mii\s*=\s*(\d+)/);
+
+    return {
+      execution_time_ms: executionTime,
+      test_passed: true,
+      compiled_ii: compiledIiMatch ? parseInt(compiledIiMatch[1], 10) : null,
+      rec_mii: recMiiMatch ? parseInt(recMiiMatch[1], 10) : null,
+      res_mii: resMiiMatch ? parseInt(resMiiMatch[1], 10) : null,
+      graph_files: graphUploads,
+      instruction_file: instructionFile,
+      stdout_length: stdout.length,
+      stderr_length: stderr.length
+    };
+  } catch (error) {
+    try {
+      if (error.stdout) {
+        await fs.writeFile(path.join(benchmarkDir, 'stdout.txt'), error.stdout, 'utf8');
+      }
+      if (error.stderr) {
+        await fs.writeFile(path.join(benchmarkDir, 'stderr.txt'), error.stderr, 'utf8');
+      }
+      await convertDotFilesWithGraphviz(benchmarkDir, benchmark);
+    } catch (saveError) {
+      console.error(`    Warning: Failed to save error output: ${saveError.message}`);
+    }
+
+    if (error.killed && error.signal === 'SIGTERM') {
+      throw new Error(`Benchmark timed out after ${DIRECT_TIMEOUT_MS}ms`);
+    }
+
+    const stderrTail = (error.stderr || '').trim().slice(-500);
+    if (stderrTail) {
+      const enriched = new Error(`mlir-neura-opt failed for ${benchmark}: ${stderrTail}`);
+      enriched.stderr = error.stderr;
+      throw enriched;
+    }
+
+    throw error;
   }
 }
 

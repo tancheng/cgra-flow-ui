@@ -106,9 +106,12 @@ function MappingTab({
   const getJobStatusDisplay = () => {
     if (!latestMappingJob) return null;
     const status = latestMappingJob.status;
-    const benchmarks = Array.isArray(latestMappingJob.info?.benchmarks)
-      ? latestMappingJob.info.benchmarks.join(', ')
-      : 'N/A';
+    const rawBenchmarks = latestMappingJob.info?.benchmarks;
+    const benchmarks = Array.isArray(rawBenchmarks)
+      ? rawBenchmarks.join(', ')
+      : rawBenchmarks && typeof rawBenchmarks === 'object' && Object.keys(rawBenchmarks).length > 0
+        ? Object.keys(rawBenchmarks).join(', ')
+        : 'N/A';
     const jobPackage = latestMappingJob.info?.job_package;
     const packageUrl = (() => {
       if (!jobPackage) return null;
@@ -388,7 +391,7 @@ MappingTab.propTypes = {
     status: PropTypes.string,
     error_message: PropTypes.string,
     info: PropTypes.shape({
-      benchmarks: PropTypes.array,
+      benchmarks: PropTypes.oneOfType([PropTypes.array, PropTypes.object]),
       job_package: PropTypes.shape({
         publicUrl: PropTypes.string,
         path: PropTypes.string,

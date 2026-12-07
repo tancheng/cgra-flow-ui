@@ -10,6 +10,7 @@ import {
   ListItem,
   ListItemIcon,
   ListItemText,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -34,7 +35,7 @@ StatusIcon.propTypes = {
   status: PropTypes.string.isRequired,
 };
 
-function TestsPanel({ projectId }) {
+function TestsPanel({ projectId, demoMode = false }) {
   const [status, setStatus] = useState('idle');
   const [cases, setCases] = useState([]);
   const [total, setTotal] = useState(0);
@@ -50,7 +51,7 @@ function TestsPanel({ projectId }) {
   }, []);
 
   const handleRunTests = useCallback(async () => {
-    if (!projectId) return;
+    if (demoMode || !projectId) return;
 
     // Cancel any previous subscription
     unsubscribeRef.current?.();
@@ -94,7 +95,7 @@ function TestsPanel({ projectId }) {
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [projectId]);
+  }, [projectId, demoMode]);
 
   const isRunning = status === 'pending' || status === 'running';
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
@@ -104,16 +105,23 @@ function TestsPanel({ projectId }) {
   return (
     <Box>
       {/* Run Tests button */}
-      <Button
-        variant="contained"
-        size="small"
-        startIcon={isRunning ? <CircularProgress size={14} color="inherit" /> : <PlayArrowIcon />}
-        onClick={handleRunTests}
-        disabled={isRunning || !projectId}
-        sx={{ mb: 1 }}
+      <Tooltip
+        title={demoMode ? 'Verilator verification tests are only available with a local Docker runner' : ''}
+        disableHoverListener={!demoMode}
       >
-        {isRunning ? 'Running…' : 'Run Tests'}
-      </Button>
+        <span style={{ display: 'inline-block' }}>
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={isRunning ? <CircularProgress size={14} color="inherit" /> : <PlayArrowIcon />}
+            onClick={handleRunTests}
+            disabled={demoMode || isRunning || !projectId}
+            sx={{ mb: 1 }}
+          >
+            {isRunning ? 'Running…' : 'Run Tests'}
+          </Button>
+        </span>
+      </Tooltip>
 
       {/* Progress bar */}
       {(status === 'running' || status === 'done') && total > 0 && (
@@ -198,6 +206,7 @@ function TestsPanel({ projectId }) {
 
 TestsPanel.propTypes = {
   projectId: PropTypes.string,
+  demoMode: PropTypes.bool,
 };
 
 export default TestsPanel;

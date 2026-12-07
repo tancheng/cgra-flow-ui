@@ -8,12 +8,15 @@ import {
   ButtonBase,
   Chip,
   CircularProgress,
+  FormControlLabel,
   IconButton,
   ListItemIcon,
   ListItemText,
   Menu,
   MenuItem,
+  Switch,
   Toolbar,
+  Tooltip,
   Typography
 } from '@mui/material';
 import { Layout, Model } from 'flexlayout-react';
@@ -98,6 +101,9 @@ function Workspace() {
   const [model] = useState(() => Model.fromJson(mainLayout));
   const [currentBenchmark, setCurrentBenchmark] = useState(null);
   const [sverilogDone, setSverilogDone] = useState(false);
+  const [demoMode, setDemoMode] = useState(
+    () => import.meta.env.VITE_DEMO_MODE === 'true'
+  );
   const handleSverilogSuccess = useCallback(() => setSverilogDone(true), []);
   // Benchmark index loaded from public/benchmark_ops_index.json
   const [benchmarkIndex, setBenchmarkIndex] = useState(null);
@@ -240,43 +246,45 @@ function Workspace() {
     logGraphs();
   }, [latestMappingJob]);
 
+  const fetchJobs = useCallback(async () => {
+    if (!projectId) return;
+
+    // Fetch pending job (queued or running)
+    const { data: pendingData, error: pendingError } = await supabase
+      .from('jobs')
+      .select('*')
+      .eq('project_id', projectId)
+      .in('status', ['queued', 'running'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (pendingError) {
+      console.error('Error fetching pending jobs:', pendingError);
+    } else {
+      setPendingJob(pendingData);
+    }
+
+    // Fetch latest mapping job (any status) for status display
+    const { data: latestData, error: latestError } = await supabase
+      .from('jobs')
+      .select('*')
+      .eq('project_id', projectId)
+      .eq('type', 'mapping')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (latestError) {
+      console.error('Error fetching latest mapping job:', latestError);
+    } else {
+      setLatestMappingJob(latestData);
+    }
+  }, [projectId]);
+
   // Fetch and subscribe to jobs for this project
   useEffect(() => {
     if (!projectId) return;
-
-    const fetchJobs = async () => {
-      // Fetch pending job (queued or running)
-      const { data: pendingData, error: pendingError } = await supabase
-        .from('jobs')
-        .select('*')
-        .eq('project_id', projectId)
-        .in('status', ['queued', 'running'])
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (pendingError) {
-        console.error('Error fetching pending jobs:', pendingError);
-      } else {
-        setPendingJob(pendingData);
-      }
-
-      // Fetch latest mapping job (any status) for status display
-      const { data: latestData, error: latestError } = await supabase
-        .from('jobs')
-        .select('*')
-        .eq('project_id', projectId)
-        .eq('type', 'mapping')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (latestError) {
-        console.error('Error fetching latest mapping job:', latestError);
-      } else {
-        setLatestMappingJob(latestData);
-      }
-    };
 
     fetchJobs();
 
@@ -301,7 +309,18 @@ function Workspace() {
     return () => {
       subscription.unsubscribe();
     };
-  }, [projectId]);
+  }, [projectId, fetchJobs]);
+
+  // Fallback 4s polling while a job is queued/running in case Realtime misses an update
+  useEffect(() => {
+    if (!projectId || !pendingJob) return;
+
+    const intervalId = setInterval(() => {
+      fetchJobs();
+    }, 4000);
+
+    return () => clearInterval(intervalId);
+  }, [projectId, pendingJob, fetchJobs]);
 
   // Load project data from Supabase on mount
   useEffect(() => {
@@ -932,14 +951,27 @@ function Workspace() {
             />
           );
         case 'verification':
-          return <VerificationTab architecture={architecture} projectId={projectId} onSverilogSuccess={handleSverilogSuccess} />;
+          return (
+            <VerificationTab
+              architecture={architecture}
+              projectId={projectId}
+              onSverilogSuccess={handleSverilogSuccess}
+              demoMode={demoMode}
+            />
+          );
         case 'layout':
-          return <LayoutTab projectId={projectId} sverilogReady={sverilogDone} />;
+          return (
+            <LayoutTab
+              projectId={projectId}
+              sverilogReady={sverilogDone}
+              demoMode={demoMode}
+            />
+          );
         default:
           return null;
       }
     },
-    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, sverilogDone, handleSverilogSuccess]
+    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, handleSverilogSuccess, demoMode]
   );
 
   const handleCurrentBenchmarkChange = useCallback((benchmarkName) => {
@@ -1093,6 +1125,47 @@ function Workspace() {
             />
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <Tooltip
+              title={
+                demoMode
+                  ? 'Online Demo Mode: Design & Mapping run on the cloud runner. Switch off to enable Verification, Synthesis & Layout for a local Docker runner.'
+                  : 'Full Mode: All stages enabled (requires local Docker runner).'
+              }
+            >
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={demoMode}
+                    onChange={(e) => setDemoMode(e.target.checked)}
+                    color="info"
+                  />
+                }
+                label={
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: demoMode ? 'info.light' : 'text.secondary',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {demoMode ? 'Online Demo' : 'Full Mode'}
+                  </Typography>
+                }
+                sx={{
+                  m: 0,
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: 1.5,
+                  border: '1px solid',
+                  borderColor: demoMode
+                    ? 'rgba(56, 189, 248, 0.45)'
+                    : 'rgba(148, 163, 184, 0.3)',
+                  bgcolor: demoMode ? 'rgba(56, 189, 248, 0.1)' : 'transparent'
+                }}
+              />
+            </Tooltip>
             <BenchmarkSelector
               availableBenchmarks={availableBenchmarks}
               selectedBenchmarks={selectedBenchmarks}

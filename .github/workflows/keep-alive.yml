@@ -1,0 +1,39 @@
+name: Keep Alive (Render Runner & Supabase)
+
+on:
+  schedule:
+    # Ping every 14 minutes to keep Render Free web service warm and prevent Supabase 7-day auto-pause
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Runner /health
+        env:
+          RUNNER_HEALTH_URL: ${{ secrets.RUNNER_HEALTH_URL }}
+        run: |
+          if [ -z "${RUNNER_HEALTH_URL}" ]; then
+            echo "RUNNER_HEALTH_URL secret is not configured; skipping."
+            exit 0
+          fi
+          echo "Pinging ${RUNNER_HEALTH_URL}..."
+          response=$(curl -fsS --max-time 60 "${RUNNER_HEALTH_URL}")
+          echo "Runner health response: ${response}"
+
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_ANON_KEY}" ]; then
+            echo "SUPABASE_URL or SUPABASE_ANON_KEY secret is not configured; skipping."
+            exit 0
+          fi
+          echo "Pinging Supabase REST API..."
+          curl -fsS --max-time 30 \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            "${SUPABASE_URL}/rest/v1/projects?select=id&limit=1" > /dev/null
+          echo "Supabase REST API reachable."

@@ -16,7 +16,7 @@ import {
 
 // status: 'idle' | 'pending' | 'running' | 'done' | 'error'
 
-function SverilogPanel({ architecture, projectId, onSverilogSuccess }) {
+function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = false }) {
   const [status, setStatus] = useState('idle');
   const [sverilogText, setSverilogText] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -30,7 +30,7 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess }) {
   }, []);
 
   const handleGenerate = useCallback(async () => {
-    if (!architecture || !projectId) return;
+    if (demoMode || !architecture || !projectId) return;
 
     // Cancel any previous subscription before starting a new job
     unsubscribeRef.current?.();
@@ -87,17 +87,22 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess }) {
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [architecture, projectId]);
+  }, [architecture, projectId, demoMode, onSverilogSuccess]);
 
   const isInFlight = status === 'pending' || status === 'running';
-  const canGenerate = !!architecture && !!projectId && !isInFlight;
+  const canGenerate = !demoMode && !!architecture && !!projectId && !isInFlight;
+  const tooltipTitle = demoMode
+    ? 'SVerilog generation is only available with a local Docker runner'
+    : !architecture
+      ? 'No architecture loaded'
+      : '';
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       {/* Generate button */}
       <Tooltip
-        title={!architecture ? 'No architecture loaded' : ''}
-        disableHoverListener={!!architecture}
+        title={tooltipTitle}
+        disableHoverListener={!tooltipTitle}
       >
         <span style={{ display: 'inline-block' }}>
           <Button
@@ -162,6 +167,7 @@ SverilogPanel.propTypes = {
   architecture: PropTypes.object,
   projectId: PropTypes.string,
   onSverilogSuccess: PropTypes.func,
+  demoMode: PropTypes.bool,
 };
 
 export default SverilogPanel;
