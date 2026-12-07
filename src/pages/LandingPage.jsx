@@ -1,9 +1,11 @@
-import { Box, Button, Container, Typography, Stack, Card, CardContent } from '@mui/material';
+import { useState } from 'react';
+import { Alert, Box, Button, Container, Typography, Stack, Card, CardContent } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import GridViewIcon from '@mui/icons-material/GridView';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import ViewInArIcon from '@mui/icons-material/ViewInAr';
+import GuestButton from './GuestButton';
 
 const features = [
   {
@@ -29,6 +31,8 @@ const features = [
 ];
 
 function LandingPage() {
+  const [guestError, setGuestError] = useState('');
+
   return (
     <Box
       sx={{
@@ -115,7 +119,18 @@ function LandingPage() {
             >
               Sign In
             </Button>
+            <GuestButton
+              variant="text"
+              size="large"
+              onError={setGuestError}
+              sx={{ px: 4, py: 1.5, fontSize: '1rem' }}
+            />
           </Stack>
+          {guestError && (
+            <Alert severity="error" sx={{ mt: 3 }}>
+              {guestError}
+            </Alert>
+          )}
         </Container>
       </Box>
 

@@ -53,6 +53,11 @@ export function AuthProvider({ children }) {
     return { data, error };
   };
 
+  const signInAsGuest = async () => {
+    const { data, error } = await supabase.auth.signInAnonymously();
+    return { data, error };
+  };
+
   const signOut = async () => {
     const { error } = await supabase.auth.signOut();
     return { error };
@@ -63,6 +68,7 @@ export function AuthProvider({ children }) {
     loading,
     signUp,
     signIn,
+    signInAsGuest,
     signOut
   };
 

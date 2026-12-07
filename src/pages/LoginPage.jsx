@@ -11,6 +11,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import GuestButton from './GuestButton';
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -140,6 +141,7 @@ function LoginPage() {
             >
               {loading ? 'Signing in...' : 'Sign In'}
             </Button>
+            <GuestButton fullWidth variant="outlined" onError={setError} sx={{ mb: 2 }} />
             <Box sx={{ textAlign: 'center' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                 Don't have an account?{' '}

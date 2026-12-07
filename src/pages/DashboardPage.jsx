@@ -178,7 +178,7 @@ function DashboardPage() {
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {user?.email}
+              {user?.is_anonymous ? 'Guest' : user?.email}
             </Typography>
             <IconButton
               color="inherit"
