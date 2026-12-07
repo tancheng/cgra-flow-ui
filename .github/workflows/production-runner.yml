@@ -1,12 +1,9 @@
 name: Production Runner
 
+# Manual only: the public runner now runs on Render from ghcr.io/tancheng/cgra-flow-runner.
+# Use this workflow to deploy to a self-hosted SSH machine after setting RUNNER_SSH_* secrets.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "runner/**"
-      - ".github/workflows/production-runner.yml"
+  workflow_dispatch:
 
 jobs:
   deploy-production:
