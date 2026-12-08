@@ -120,10 +120,16 @@ function LandingPage() {
               Sign In
             </Button>
             <GuestButton
-              variant="text"
+              variant="outlined"
+              color="secondary"
               size="large"
               onError={setGuestError}
-              sx={{ px: 4, py: 1.5, fontSize: '1rem' }}
+              sx={{
+                px: 4,
+                py: 1.5,
+                fontSize: '1rem',
+                '&:hover': { bgcolor: 'rgba(90, 215, 134, 0.08)' }
+              }}
             />
           </Stack>
           {guestError && (
