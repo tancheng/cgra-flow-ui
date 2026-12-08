@@ -1,5 +1,8 @@
 name: Preview Environment
 
+# Self-hosted SSH preview runners. Skipped unless the repo variable ENABLE_SSH_PREVIEW is 'true'
+# and RUNNER_SSH_* secrets are set. Vercel already builds frontend previews for each PR.
+
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -14,7 +17,7 @@ env:
 jobs:
   # Create/update preview environment when PR is opened or updated
   deploy-preview:
-    if: github.event.action != 'closed'
+    if: vars.ENABLE_SSH_PREVIEW == 'true' && github.event.action != 'closed'
     runs-on: ubuntu-latest
 
     steps:
@@ -280,7 +283,7 @@ jobs:
 
   # Cleanup preview environment when PR is closed
   cleanup-preview:
-    if: github.event.action == 'closed'
+    if: vars.ENABLE_SSH_PREVIEW == 'true' && github.event.action == 'closed'
     runs-on: ubuntu-latest
 
     steps:
