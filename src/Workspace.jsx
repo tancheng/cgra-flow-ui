@@ -1132,7 +1132,7 @@ function Workspace() {
                   ? `1 job ${pendingJob?.status === 'running' ? 'running' : 'queued'}`
                   : 'No pending jobs'
               }
-              color={isLocked ? 'error' : 'default'}
+              color={isLocked ? 'info' : 'default'}
               variant="outlined"
               sx={{ ml: 1 }}
             />
