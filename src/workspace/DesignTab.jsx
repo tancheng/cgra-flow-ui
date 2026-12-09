@@ -1,4 +1,5 @@
-import { Box } from '@mui/material';
+import { Box, Button, Tooltip, Typography } from '@mui/material';
+import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import PropTypes from 'prop-types';
 import MainCanvas from './MainCanvas';
 import SidePanel from './SidePanel';
@@ -10,8 +11,14 @@ function DesignTab({
   onPropertyChange,
   onApplyAIConfig,
   mappingInfo,
-  disabled
+  disabled,
+  onCompileAndMap,
+  selectedBenchmarkNames = []
 }) {
+  const canCompile = !disabled && selectedBenchmarkNames.length > 0 && Boolean(onCompileAndMap);
+  const benchmarkSummary =
+    selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : 'None selected';
+
   return (
     <Box
       sx={{
@@ -42,19 +49,75 @@ function DesignTab({
         sx={{
           flex: '0 0 30%',
           height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
           overflow: 'hidden',
           borderLeft: '1px solid',
           borderColor: 'divider'
         }}
       >
-        <SidePanel
-          architecture={architecture}
-          selection={selection}
-          onPropertyChange={onPropertyChange}
-          onApplyAIConfig={onApplyAIConfig}
-          mappingInfo={mappingInfo}
-          disabled={disabled}
-        />
+        <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <SidePanel
+            architecture={architecture}
+            selection={selection}
+            onPropertyChange={onPropertyChange}
+            onApplyAIConfig={onApplyAIConfig}
+            mappingInfo={mappingInfo}
+            disabled={disabled}
+          />
+        </Box>
+
+        {onCompileAndMap && (
+          <Box
+            sx={{
+              p: 1.5,
+              borderTop: '1px solid',
+              borderColor: 'divider',
+              bgcolor: 'rgba(148, 163, 184, 0.08)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5
+            }}
+          >
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography
+                variant="caption"
+                sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.2 }}
+              >
+                Benchmarks
+              </Typography>
+              <Typography
+                variant="body2"
+                noWrap
+                title={benchmarkSummary}
+                sx={{ color: 'text.primary', fontWeight: 500 }}
+              >
+                {benchmarkSummary}
+              </Typography>
+            </Box>
+            <Tooltip
+              title={
+                selectedBenchmarkNames.length === 0
+                  ? 'Select at least one benchmark in the top bar first'
+                  : 'Save architecture, compile & map, and jump to 2. Mapping'
+              }
+            >
+              <span>
+                <Button
+                  variant="contained"
+                  size="small"
+                  disabled={!canCompile}
+                  onClick={onCompileAndMap}
+                  startIcon={<PlayArrowIcon />}
+                  sx={{ whiteSpace: 'nowrap' }}
+                >
+                  Compile &amp; Map
+                </Button>
+              </span>
+            </Tooltip>
+          </Box>
+        )}
       </Box>
     </Box>
   );
@@ -67,7 +130,9 @@ DesignTab.propTypes = {
   onPropertyChange: PropTypes.func.isRequired,
   onApplyAIConfig: PropTypes.func,
   mappingInfo: PropTypes.object,
-  disabled: PropTypes.bool
+  disabled: PropTypes.bool,
+  onCompileAndMap: PropTypes.func,
+  selectedBenchmarkNames: PropTypes.arrayOf(PropTypes.string)
 };
 
 export default DesignTab;

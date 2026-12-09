@@ -19,7 +19,7 @@ import {
   Tooltip,
   Typography
 } from '@mui/material';
-import { Layout, Model } from 'flexlayout-react';
+import { Actions, Layout, Model } from 'flexlayout-react';
 import MenuIcon from '@mui/icons-material/Menu';
 import SaveIcon from '@mui/icons-material/Save';
 import HomeIcon from '@mui/icons-material/Home';
@@ -734,15 +734,27 @@ function Workspace() {
     }
   }, [projectId, appState, saving, isLocked, handleCloseMenu, showError, showSuccess]);
 
-  const handleStartMapping = useCallback(async () => {
-    if (!projectId || isLocked || !appState) return;
+  const selectTabByComponent = useCallback((componentName) => {
+    let targetTabId = null;
+    model.visitNodes((node) => {
+      if (node.getType() === 'tab' && node.getComponent() === componentName) {
+        targetTabId = node.getId();
+      }
+    });
+    if (targetTabId) {
+      model.doAction(Actions.selectTab(targetTabId));
+    }
+  }, [model]);
+
+  const handleStartMapping = useCallback(async ({ switchToMapping = false } = {}) => {
+    if (!projectId || isLocked || !appState) return false;
 
     // Collect selected benchmarks
     const benchmarks = getSelectedBenchmarkNames();
 
     if (benchmarks.length === 0) {
       showError('Please select at least one benchmark');
-      return;
+      return false;
     }
 
     // Preflight: require benchmark index if available and check ops coverage
@@ -754,7 +766,7 @@ function Workspace() {
       const missingBenchmarks = benchmarks.filter((b) => !indexMap[b]);
       if (missingBenchmarks.length > 0) {
         showError(`Benchmarks not found in index: ${missingBenchmarks.join(', ')}`);
-        return;
+        return false;
       }
 
       const requiredOps = new Set();
@@ -772,7 +784,7 @@ function Workspace() {
           confirmText: 'Start Mapping',
           cancelText: 'Go Back'
         });
-        if (!confirmed) return;
+        if (!confirmed) return false;
       }
     }
 
@@ -780,7 +792,7 @@ function Workspace() {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       showError('You must be logged in to start a mapping job');
-      return;
+      return false;
     }
 
     // Save project first before creating job
@@ -794,7 +806,7 @@ function Workspace() {
       setSaving(false);
       console.error('Error saving project before mapping:', saveError);
       showError('Failed to save project: ' + saveError.message);
-      return;
+      return false;
     }
 
     savedStateRef.current = JSON.stringify(appState);
@@ -817,14 +829,24 @@ function Workspace() {
     if (error) {
       console.error('Error creating job:', error);
       showError('Failed to start mapping job: ' + error.message);
-    } else {
-      // Optimistically update the lock state immediately
-      setPendingJob(newJob);
-      setLatestMappingJob(newJob);
-      wakeCloudRunner();
-      showSuccess('Mapping job queued successfully');
+      return false;
     }
-  }, [projectId, isLocked, appState, getSelectedBenchmarkNames, showError, showSuccess, benchmarkIndex, showConfirm]);
+
+    // Optimistically update the lock state immediately
+    setPendingJob(newJob);
+    setLatestMappingJob(newJob);
+    wakeCloudRunner();
+    showSuccess('Mapping job queued successfully');
+
+    if (switchToMapping) {
+      selectTabByComponent('mapping');
+    }
+    return true;
+  }, [projectId, isLocked, appState, getSelectedBenchmarkNames, showError, showSuccess, benchmarkIndex, showConfirm, selectTabByComponent]);
+
+  const handleCompileAndMap = useCallback(() => {
+    return handleStartMapping({ switchToMapping: true });
+  }, [handleStartMapping]);
 
   // Handle AI-generated configuration application
   const handleApplyAIConfig = useCallback((config) => {
@@ -949,6 +971,8 @@ function Workspace() {
               onApplyAIConfig={handleApplyAIConfig}
               mappingInfo={mappingInfo}
               disabled={isLocked}
+              onCompileAndMap={handleCompileAndMap}
+              selectedBenchmarkNames={selectedBenchmarkNames}
             />
           );
         case 'mapping':
@@ -984,7 +1008,7 @@ function Workspace() {
           return null;
       }
     },
-    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, handleSverilogSuccess, demoMode]
+    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, handleSverilogSuccess, demoMode]
   );
 
   const handleCurrentBenchmarkChange = useCallback((benchmarkName) => {

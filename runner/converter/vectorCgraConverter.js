@@ -221,11 +221,56 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
     vectorCgraYaml.cgra_overrides = arch.cgra_overrides;
   }
 
+  // Build per-tile overrides from disabled PEs and customized FU sets
+  const defaultFuKey = JSON.stringify([...fuTypes].sort());
+  const derivedTileOverrides = [];
+  if (Array.isArray(arch.CGRAs)) {
+    for (const cgra of arch.CGRAs) {
+      const cgraX = coordinate(cgra?.x ?? cgra?.cgra_x, 0);
+      const cgraY = coordinate(cgra?.y ?? cgra?.cgra_y, 0);
+      for (const pe of (cgra?.PEs || [])) {
+        const tileX = coordinate(pe?.x, 0);
+        const tileY = coordinate(pe?.y, 0);
+        if (pe?.disabled === true) {
+          derivedTileOverrides.push({
+            cgra_x: cgraX,
+            cgra_y: cgraY,
+            tile_x: tileX,
+            tile_y: tileY,
+            existence: false
+          });
+          continue;
+        }
+        if (pe?.tileFunctionalUnits && typeof pe.tileFunctionalUnits === 'object') {
+          const tileFus = [];
+          for (const [fu, enabled] of Object.entries(pe.tileFunctionalUnits)) {
+            if (enabled && FRONTEND_TO_VECTORCGRA_FU[fu]) {
+              tileFus.push(FRONTEND_TO_VECTORCGRA_FU[fu]);
+            }
+          }
+          const uniqueSorted = Array.from(new Set(tileFus)).sort();
+          if (uniqueSorted.length > 0 && JSON.stringify(uniqueSorted) !== defaultFuKey) {
+            derivedTileOverrides.push({
+              cgra_x: cgraX,
+              cgra_y: cgraY,
+              tile_x: tileX,
+              tile_y: tileY,
+              fu_types: uniqueSorted,
+              existence: true
+            });
+          }
+        }
+      }
+    }
+  }
+
   // Add overrides if present
   if (arch.link_overrides?.length > 0) {
     vectorCgraYaml.link_overrides = arch.link_overrides;
   }
-  if (arch.tile_overrides?.length > 0) {
+  if (derivedTileOverrides.length > 0) {
+    vectorCgraYaml.tile_overrides = derivedTileOverrides;
+  } else if (arch.tile_overrides?.length > 0) {
     vectorCgraYaml.tile_overrides = arch.tile_overrides;
   }
 
