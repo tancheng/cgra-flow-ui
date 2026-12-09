@@ -253,15 +253,18 @@ export default function DependencyGraph({
       edgesGroup
         .append('path')
         .attr('d', path)
+        .attr('data-source', edge.source)
+        .attr('data-target', edge.target)
+        .attr('data-edge-type', isRegister ? 'register' : 'directional')
         .attr('fill', 'none')
         .attr('stroke', strokeColor)
         .attr('stroke-width', 2)
         .attr('stroke-dasharray', isRegister ? 'none' : '4,2')
-        .attr('opacity', 0.85)
+        .attr('opacity', 0.35)
         .attr('marker-end', `url(#${arrowId})`);
     });
 
-    // Draw nodes
+    // Draw nodes (neutral gray by default so active mapping steps stand out)
     const nodesGroup = g.append('g').attr('class', 'nodes');
 
     layoutData.nodes.forEach((node) => {
@@ -269,22 +272,24 @@ export default function DependencyGraph({
         .append('g')
         .attr('class', 'node')
         .attr('data-id', node.id)
+        .attr('data-opcode', node.opcode)
         .attr('transform', `translate(${node.x}, ${node.y})`)
         .style('cursor', 'pointer');
 
-      // Node background
+      // Node background - neutral gray when inactive
       nodeG
         .append('rect')
         .attr('width', NODE_WIDTH)
         .attr('height', NODE_HEIGHT)
         .attr('rx', 4)
-        .attr('fill', getOpcodeColor(node.opcode))
-        .attr('stroke', '#1e293b')
+        .attr('fill', '#334155')
+        .attr('stroke', '#475569')
         .attr('stroke-width', 1);
 
       // Opcode label
       nodeG
         .append('text')
+        .attr('class', 'node-opcode')
         .attr('x', NODE_WIDTH / 2)
         .attr('y', NODE_HEIGHT / 2 - 4)
         .attr('text-anchor', 'middle')
@@ -292,19 +297,20 @@ export default function DependencyGraph({
         .attr('font-size', 10)
         .attr('font-family', '"Fira Code", monospace')
         .attr('font-weight', 'bold')
-        .attr('fill', '#ffffff')
+        .attr('fill', '#cbd5e1')
         .text(truncateOpcode(node.opcode));
 
       // PE location label
       nodeG
         .append('text')
+        .attr('class', 'node-pe')
         .attr('x', NODE_WIDTH / 2)
         .attr('y', NODE_HEIGHT / 2 + 10)
         .attr('text-anchor', 'middle')
         .attr('dominant-baseline', 'middle')
         .attr('font-size', 8)
         .attr('font-family', '"Fira Code", monospace')
-        .attr('fill', 'rgba(255,255,255,0.7)')
+        .attr('fill', '#94a3b8')
         .text(`(${node.pe.col},${node.pe.row})`);
     });
 
@@ -386,40 +392,83 @@ export default function DependencyGraph({
     // depth columns, so a single-column background highlight no longer applies.
     columnHighlights.selectAll('rect').remove();
 
-    // Apply node highlighting - keep all nodes visible, just add glow effects
+    const INACTIVE_FILL = '#334155';
+    const INACTIVE_STROKE = '#475569';
+    const INACTIVE_TEXT = '#cbd5e1';
+    const INACTIVE_SUBTEXT = '#94a3b8';
+
+    // Apply node highlighting - mute inactive nodes to gray so active step pops out
+    const activeNodeIds = new Set(nodesAtCurrentSlide);
+    if (hasHoverHighlight) {
+      activeNodeIds.add(highlightedNodeId);
+    }
+    const hasAnyHighlight = hasHoverHighlight || hasSlideHighlight;
+
     nodesGroup.selectAll('.node').each(function () {
       const nodeG = d3.select(this);
       const nodeId = nodeG.attr('data-id');
+      const opcode = nodeG.attr('data-opcode');
 
-      // Determine if this node should be highlighted
       const isHoverHighlighted = hasHoverHighlight && nodeId === highlightedNodeId;
       const isSlideHighlighted = hasSlideHighlight && nodesAtCurrentSlide.has(nodeId);
 
-      // Always keep nodes at full opacity
-      nodeG.style('opacity', 1);
-
       if (isHoverHighlighted) {
-        // Hover takes priority - golden glow for hovered node
+        // Hover takes priority - full opcode color + golden glow
+        nodeG.style('opacity', 1);
         nodeG
           .select('rect')
+          .attr('fill', getOpcodeColor(opcode))
           .attr('stroke', '#f59e0b')
           .attr('stroke-width', 3)
-          .style('filter', 'drop-shadow(0 0 8px rgba(245, 158, 11, 0.8))');
+          .style('filter', 'drop-shadow(0 0 8px rgba(245, 158, 11, 0.85))');
+        nodeG.select('.node-opcode').attr('fill', '#ffffff');
+        nodeG.select('.node-pe').attr('fill', 'rgba(255,255,255,0.9)');
       } else if (isSlideHighlighted) {
-        // Slide highlighting - cyan glow for nodes at current slide
+        // Active mapping step - full opcode color + cyan glow
+        nodeG.style('opacity', 1);
         nodeG
           .select('rect')
+          .attr('fill', getOpcodeColor(opcode))
           .attr('stroke', '#22d3ee')
-          .attr('stroke-width', 2)
-          .style('filter', 'drop-shadow(0 0 6px rgba(34, 211, 238, 0.7))');
+          .attr('stroke-width', 2.5)
+          .style('filter', 'drop-shadow(0 0 6px rgba(34, 211, 238, 0.75))');
+        nodeG.select('.node-opcode').attr('fill', '#ffffff');
+        nodeG.select('.node-pe').attr('fill', 'rgba(255,255,255,0.9)');
       } else {
-        // Reset to default
-        nodeG.select('rect').attr('stroke', '#1e293b').attr('stroke-width', 1).style('filter', null);
+        // Inactive node - muted neutral gray
+        nodeG.style('opacity', hasAnyHighlight ? 0.45 : 0.85);
+        nodeG
+          .select('rect')
+          .attr('fill', INACTIVE_FILL)
+          .attr('stroke', INACTIVE_STROKE)
+          .attr('stroke-width', 1)
+          .style('filter', null);
+        nodeG.select('.node-opcode').attr('fill', INACTIVE_TEXT);
+        nodeG.select('.node-pe').attr('fill', INACTIVE_SUBTEXT);
       }
     });
 
-    // Keep all edges visible
-    edgesGroup.selectAll('path').style('opacity', 0.75);
+    // Emphasize edges touching active/hovered nodes and dim inactive edges
+    edgesGroup.selectAll('path').each(function () {
+      const edgePath = d3.select(this);
+      const src = edgePath.attr('data-source');
+      const tgt = edgePath.attr('data-target');
+      const isRegister = edgePath.attr('data-edge-type') === 'register';
+      const defaultColor = isRegister ? FLOW_COLORS.BLUE : FLOW_COLORS.RED;
+      const isTouchingActive = activeNodeIds.has(src) || activeNodeIds.has(tgt);
+
+      if (!hasAnyHighlight || isTouchingActive) {
+        edgePath
+          .attr('stroke', defaultColor)
+          .attr('stroke-width', isTouchingActive ? 2.2 : 1.5)
+          .style('opacity', isTouchingActive ? 0.95 : 0.4);
+      } else {
+        edgePath
+          .attr('stroke', INACTIVE_STROKE)
+          .attr('stroke-width', 1.5)
+          .style('opacity', 0.22);
+      }
+    });
   }, [highlightedNodeId, currentSlide, layoutData.nodes, layoutData.edges, layoutData.slides, layoutData.height]);
 
   // Update URL for maximize state

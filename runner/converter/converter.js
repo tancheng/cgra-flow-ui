@@ -1,86 +1,162 @@
 import yaml from 'js-yaml';
-import { functionUnitsToInstructions, getAllInstructions } from '../../src/shared/functionalUnitMapping.js';
+import { DEFAULT_FUNCTION_UNITS } from '../../src/shared/functionalUnitMapping.js';
 
 // Default values used when not specified in the input JSON
 const DEFAULT_PER_CGRA_ROWS = 4;
 const DEFAULT_PER_CGRA_COLUMNS = 4;
 const DEFAULT_CTRL_MEM_ITEMS = 20;
 
-// All supported instructions (derived from function unit mapping)
-const SUPPORTED_OPERATIONS = getAllInstructions();
+// Maps frontend FU names (and legacy operation names) to canonical dataflow
+// `fu_types` keys defined in `kFuTypesToOperations` (Architecture.h).
+const FRONTEND_TO_DATAFLOW_FU = {
+  alu: 'add',
+  add: 'add',
+  sub: 'add',
+  mul: 'mul',
+  div: 'div',
+  rem: 'div',
+  shift: 'shift',
+  shl: 'shift',
+  mac: 'mac',
+  logic: 'logic',
+  and: 'logic',
+  or: 'logic',
+  xor: 'logic',
+  not: 'logic',
+  cmp: 'cmp',
+  icmp: 'cmp',
+  fcmp: 'cmp',
+  sel: 'sel',
+  fadd: 'fadd',
+  fsub: 'fadd',
+  fmul: 'fmul',
+  fdiv: 'fdiv',
+  fmul_fadd: 'fmul_fadd',
+  fadd_fadd: 'fadd_fadd',
+  mem: 'mem',
+  load: 'mem',
+  store: 'mem',
+  mem_indexed: 'mem_indexed',
+  load_indexed: 'mem_indexed',
+  store_indexed: 'mem_indexed',
+  alloca: 'alloca',
+  type_conv: 'type_conv',
+  cast: 'type_conv',
+  sext: 'type_conv',
+  zext: 'type_conv',
+  constant: 'constant',
+  phi: 'phi',
+  return: 'return',
+  loop_control: 'loop_control',
+  grant: 'grant',
+  grant_once: 'grant',
+  grant_predicate: 'grant',
+  grant_always: 'grant',
+  vfmul: 'vfmul',
+  vector_reduce: 'vector_reduce',
+  counter: 'counter',
+  extract_predicate: 'extract_predicate'
+};
 
-function normalizeOperations(operations = []) {
-  const opSet = new Set(operations);
-  return Array.from(opSet);
+// All canonical dataflow fu_types enabled by default when a tile has no FU config.
+const DEFAULT_DATAFLOW_FU_TYPES = Array.from(
+  new Set(
+    Object.keys(DEFAULT_FUNCTION_UNITS)
+      .map(key => FRONTEND_TO_DATAFLOW_FU[key])
+      .filter(Boolean)
+  )
+);
+
+function normalizeTopology(topology = 'mesh') {
+  const lower = String(topology || 'mesh').trim().toLowerCase();
+  if (lower === 'kingmesh' || lower === 'king mesh' || lower === 'king_mesh') {
+    return 'king_mesh';
+  }
+  if (lower === 'ring') {
+    return 'ring';
+  }
+  return 'mesh';
+}
+
+function normalizeFuTypes(fuTypes = []) {
+  return Array.from(new Set(fuTypes)).sort();
 }
 
 /**
- * Maps functional unit booleans to operation string list.
- * Uses the function unit to instruction mapping.
- * @param {Object} tileFunctionalUnits - Object with function unit names as keys, booleans as values
- * @returns {Array<string>} - Array of enabled instruction names
+ * Maps frontend tileFunctionalUnits booleans to canonical dataflow `fu_types`.
+ * @param {Object} tileFunctionalUnits - Object with FU names as keys, booleans as values
+ * @returns {Array<string>} - Deduplicated canonical dataflow fu_types
  */
-function functionalUnitsToOperations(tileFunctionalUnits) {
+function functionalUnitsToDataflowFuTypes(tileFunctionalUnits) {
   if (!tileFunctionalUnits || typeof tileFunctionalUnits !== 'object') {
     return [];
   }
 
-  return functionUnitsToInstructions(tileFunctionalUnits);
+  const fuTypes = new Set();
+  for (const [key, enabled] of Object.entries(tileFunctionalUnits)) {
+    if (enabled === true && FRONTEND_TO_DATAFLOW_FU[key]) {
+      fuTypes.add(FRONTEND_TO_DATAFLOW_FU[key]);
+    }
+  }
+  return Array.from(fuTypes);
 }
 
 /**
- * Gets the union (superset) of all operations from all enabled PEs.
- * Uses the superset because the dataflow mapper does not support tile_overrides
- * (any tile_override triggers a segfault in mlir-neura-opt). All tiles therefore
- * share a single operation set defined in tile_defaults.
+ * Picks the most common FU set across enabled tiles to serve as `tile_defaults.fu_types`
+ * so homogeneous arrays emit no redundant `tile_overrides` and heterogeneous tiles emit
+ * minimal per-tile overrides.
  * @param {Array} cgras - Array of CGRA objects
- * @returns {Array<string>} - Union of all operations across enabled tiles
+ * @returns {Array<string>} - Default fu_types list
  */
-function deriveDefaultOperations(cgras) {
-  const allOps = new Set();
+function deriveDefaultFuTypes(cgras) {
+  const fuSetCounts = new Map();
 
-  // Collect union of all operations from enabled tiles
   cgras.forEach(cgra => {
     if (!Array.isArray(cgra?.PEs)) return;
 
     cgra.PEs.forEach(pe => {
       if (pe.disabled) return;
 
-      const ops = functionalUnitsToOperations(pe.tileFunctionalUnits);
-      ops.forEach(op => allOps.add(op));
+      const fus = normalizeFuTypes(functionalUnitsToDataflowFuTypes(pe.tileFunctionalUnits));
+      if (fus.length === 0) return;
+
+      const key = JSON.stringify(fus);
+      const entry = fuSetCounts.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        fuSetCounts.set(key, { fus, count: 1 });
+      }
     });
   });
 
-  // If no operations found, use all supported operations as default
-  if (allOps.size === 0) {
-    return [...SUPPORTED_OPERATIONS];
+  let best = null;
+  for (const entry of fuSetCounts.values()) {
+    if (!best || entry.count > best.count) {
+      best = entry;
+    }
   }
 
-  return Array.from(allOps);
+  return best ? best.fus : [...DEFAULT_DATAFLOW_FU_TYPES];
+}
+
+function fuTypesEqual(fus1, fus2) {
+  if (fus1.length !== fus2.length) return false;
+  const sorted1 = normalizeFuTypes(fus1);
+  const sorted2 = normalizeFuTypes(fus2);
+  return sorted1.every((fu, idx) => fu === sorted2[idx]);
 }
 
 /**
- * Checks if two operation lists are equal
- * @param {Array<string>} ops1
- * @param {Array<string>} ops2
- * @returns {boolean}
- */
-function operationsEqual(ops1, ops2) {
-  if (ops1.length !== ops2.length) return false;
-  const sorted1 = [...ops1].sort();
-  const sorted2 = [...ops2].sort();
-  return JSON.stringify(sorted1) === JSON.stringify(sorted2);
-}
-
-/**
- * Generates tile overrides for disabled or customized tiles
+ * Generates tile overrides for disabled tiles (`existence: false`) and
+ * enabled tiles whose `fu_types` differ from `tile_defaults.fu_types`.
  * @param {Array} cgras - Array of CGRA objects
- * @param {Array<string>} defaultOperations - Default operations list
+ * @param {Array<string>} defaultFuTypes - Default fu_types list
  * @returns {Array} - Array of tile override objects
  */
-function generateTileOverrides(cgras, defaultOperations, normalizeOps = ops => ops) {
+function generateTileOverrides(cgras, defaultFuTypes) {
   const overrides = [];
-  const normalizedDefault = normalizeOps(defaultOperations || []);
+  const normalizedDefault = normalizeFuTypes(defaultFuTypes || []);
 
   cgras.forEach(cgra => {
     if (!Array.isArray(cgra?.PEs)) return;
@@ -92,7 +168,6 @@ function generateTileOverrides(cgras, defaultOperations, normalizeOps = ops => o
       const tileX = pe.x ?? 0;
       const tileY = pe.y ?? 0;
 
-      // Check if tile is disabled
       if (pe.disabled === true) {
         overrides.push({
           cgra_x: cgraX,
@@ -104,19 +179,64 @@ function generateTileOverrides(cgras, defaultOperations, normalizeOps = ops => o
         return;
       }
 
-      // Check if tile has custom operations
-      const tileOps = normalizeOps(
-        functionalUnitsToOperations(pe.tileFunctionalUnits)
+      const tileFus = normalizeFuTypes(
+        functionalUnitsToDataflowFuTypes(pe.tileFunctionalUnits)
       );
-      if (!operationsEqual(tileOps, normalizedDefault)) {
+      if (tileFus.length > 0 && !fuTypesEqual(tileFus, normalizedDefault)) {
         overrides.push({
           cgra_x: cgraX,
           cgra_y: cgraY,
           tile_x: tileX,
           tile_y: tileY,
-          operations: tileOps
+          fu_types: tileFus,
+          existence: true
         });
       }
+    });
+  });
+
+  return overrides;
+}
+
+/**
+ * Generates link overrides for explicitly disabled intra-CGRA PE connections.
+ * @param {Object} arch - Architecture object from the UI
+ * @returns {Array} - Array of link override objects
+ */
+function generateLinkOverrides(arch) {
+  const connections = Array.isArray(arch?.PEConnections) ? arch.PEConnections : [];
+  if (connections.length === 0) return [];
+
+  const peLookup = new Map();
+  (arch.CGRAs || []).forEach(cgra => {
+    const cgraX = cgra.x ?? 0;
+    const cgraY = cgra.y ?? 0;
+    (cgra.PEs || []).forEach(pe => {
+      if (pe?.id) {
+        peLookup.set(pe.id, { cgraX, cgraY, tileX: pe.x ?? 0, tileY: pe.y ?? 0 });
+      }
+    });
+  });
+
+  const overrides = [];
+  connections.forEach(conn => {
+    const isDisabled = conn?.disabled === true || conn?.enabled === false;
+    if (!isDisabled) return;
+
+    const src = peLookup.get(conn?.from?.peId);
+    const dst = peLookup.get(conn?.to?.peId);
+    if (!src || !dst) return;
+
+    overrides.push({
+      src_cgra_x: src.cgraX,
+      src_cgra_y: src.cgraY,
+      dst_cgra_x: dst.cgraX,
+      dst_cgra_y: dst.cgraY,
+      src_tile_x: src.tileX,
+      src_tile_y: src.tileY,
+      dst_tile_x: dst.tileX,
+      dst_tile_y: dst.tileY,
+      existence: false
     });
   });
 
@@ -140,12 +260,12 @@ export function convertJsonToYaml(jsonArchitecture) {
     ? arch.CGRAs[0]
     : {};
 
-  // Derive default operations from all tiles
-  const defaultOperations = normalizeOperations(
-    deriveDefaultOperations(arch.CGRAs || [])
-  );
+  const cgras = arch.CGRAs || [];
+  const defaultFuTypes = deriveDefaultFuTypes(cgras);
+  const tileOverrides = generateTileOverrides(cgras, defaultFuTypes);
+  const linkOverrides = generateLinkOverrides(arch);
 
-  // Build the target YAML structure
+  // Build the target YAML structure matching coredac/dataflow ArchParser
   const yamlStructure = {
     architecture: {
       name: arch.name || 'NeuraMultiCgra',
@@ -153,7 +273,7 @@ export function convertJsonToYaml(jsonArchitecture) {
     },
 
     multi_cgra_defaults: {
-      base_topology: (arch.interTopology || 'Mesh').toLowerCase(),
+      base_topology: normalizeTopology(arch.interTopology || 'Mesh'),
       rows: arch.multiCgraRows ?? 1,
       columns: arch.multiCgraColumns ?? 1
     },
@@ -162,26 +282,21 @@ export function convertJsonToYaml(jsonArchitecture) {
       rows: firstCgra.perCgraRows ?? DEFAULT_PER_CGRA_ROWS,
       columns: firstCgra.perCgraColumns ?? DEFAULT_PER_CGRA_COLUMNS,
       ctrl_mem_items: firstCgra.configMemoryEntries ?? DEFAULT_CTRL_MEM_ITEMS,
-      base_topology: (firstCgra.intraTopology || 'Mesh').toLowerCase()
+      base_topology: normalizeTopology(firstCgra.intraTopology || 'Mesh')
     },
 
     tile_defaults: {
-      num_registers: 32, // Default value, not in JSON
-      operations: defaultOperations
+      num_registers: 32,
+      fu_types: defaultFuTypes
     },
 
     link_defaults: {
-      latency: 1, // Default value
+      latency: 1,
       bandwidth: arch.dataBitwidth ?? 32
     },
 
-    link_overrides: [],
-
-    // tile_overrides intentionally left empty: the dataflow mapper
-    // (mlir-neura-opt) segfaults when any tile_override is present.
-    // Per-tile operation differences are absorbed by the superset in
-    // tile_defaults so every tile appears fully capable to the mapper.
-    tile_overrides: [],
+    link_overrides: linkOverrides,
+    tile_overrides: tileOverrides,
 
     extensions: {
       crossbar: false

@@ -98,11 +98,12 @@ ENV PYMTL_VERILATOR_INCLUDE_DIR=/cgra/verilator/share/verilator/include
 ENV PATH="${PATH}:/cgra/verilator/bin"
 
 # Clone and build dataflow
-# Pinned to commit 79d9d8debc6311ef1d4351d77f19ab446d583786 for reproducible builds and supply chain security
+# Pinned to commit e047b27 which supports tile_overrides (existence: false, fu_types) and per_cgra_defaults
 RUN git clone https://github.com/coredac/dataflow.git && \
     cd dataflow && \
-    git checkout 79d9d8debc6311ef1d4351d77f19ab446d583786 && \
+    git checkout e047b27 && \
     git submodule update --init --recursive && \
+    sed -i '/add_subdirectory(python)/d' CMakeLists.txt && \
     cd /cgra && \
     mkdir dataflow/build
 
@@ -114,7 +115,7 @@ RUN cmake -G Ninja .. \
     -DMLIR_SOURCE_DIR=/cgra/llvm-project/mlir \
     -DMLIR_BINARY_DIR=/cgra/llvm-project/build \
     -DCMAKE_CXX_FLAGS="-std=c++17" && \
-    ninja
+    ninja mlir-neura-opt neura-compiler neura-interpreter
 
 WORKDIR /cgra
 

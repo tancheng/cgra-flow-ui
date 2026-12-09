@@ -109,16 +109,13 @@ describe('Architecture Converter - Basic Structure', () => {
     assert.equal(result.per_cgra_defaults.base_topology, 'mesh');
     assert.equal(result.per_cgra_defaults.memory.banks, 4);
 
-    // Check tile defaults - should contain instructions from function units
-    // alu -> add, sub; mul -> mul; mem -> load, store; phi -> phi
+    // Check tile defaults - canonical dataflow fu_types
     assert.ok(result.tile_defaults, 'Should have tile_defaults');
-    assert.ok(Array.isArray(result.tile_defaults.operations));
-    assert.ok(result.tile_defaults.operations.includes('add'), 'Should include add from alu unit');
-    assert.ok(result.tile_defaults.operations.includes('sub'), 'Should include sub from alu unit');
-    assert.ok(result.tile_defaults.operations.includes('mul'), 'Should include mul');
-    assert.ok(result.tile_defaults.operations.includes('phi'), 'Should include phi');
-    assert.ok(result.tile_defaults.operations.includes('load'), 'Should include load from mem unit');
-    assert.ok(result.tile_defaults.operations.includes('store'), 'Should include store from mem unit');
+    assert.ok(Array.isArray(result.tile_defaults.fu_types));
+    assert.ok(result.tile_defaults.fu_types.includes('add'), 'Should map alu -> add');
+    assert.ok(result.tile_defaults.fu_types.includes('mul'), 'Should include mul');
+    assert.ok(result.tile_defaults.fu_types.includes('phi'), 'Should include phi');
+    assert.ok(result.tile_defaults.fu_types.includes('mem'), 'Should include mem');
 
     // Check link defaults
     assert.ok(result.link_defaults, 'Should have link_defaults');
@@ -128,7 +125,7 @@ describe('Architecture Converter - Basic Structure', () => {
 });
 
 describe('Architecture Converter - Functional Units', () => {
-  it('should convert function units to instructions correctly', () => {
+  it('should convert frontend function units to dataflow fu_types correctly', () => {
     const input = {
       version: 1,
       architecture: {
@@ -148,9 +145,9 @@ describe('Architecture Converter - Functional Units', () => {
                 y: 0,
                 disabled: false,
                 tileFunctionalUnits: {
-                  phi: true,    // maps to: phi
-                  alu: true,    // maps to: add, sub
-                  mul: true     // maps to: mul
+                  phi: true,
+                  alu: true,
+                  mul: true
                 }
               }
             ]
@@ -161,18 +158,13 @@ describe('Architecture Converter - Functional Units', () => {
 
     const result = convertJsonToYaml(input);
 
-    // Should include instructions from enabled function units
-    assert.ok(result.tile_defaults.operations.includes('phi'), 'Should include phi');
-    assert.ok(result.tile_defaults.operations.includes('add'), 'Should include add from alu');
-    assert.ok(result.tile_defaults.operations.includes('sub'), 'Should include sub from alu');
-    assert.ok(result.tile_defaults.operations.includes('mul'), 'Should include mul');
-
-    // Should NOT include instructions from disabled function units
-    assert.ok(!result.tile_defaults.operations.includes('load'), 'Should not include load (mem disabled)');
-    assert.ok(!result.tile_defaults.operations.includes('store'), 'Should not include store (mem disabled)');
+    assert.ok(result.tile_defaults.fu_types.includes('phi'), 'Should include phi');
+    assert.ok(result.tile_defaults.fu_types.includes('add'), 'Should map alu -> add');
+    assert.ok(result.tile_defaults.fu_types.includes('mul'), 'Should include mul');
+    assert.ok(!result.tile_defaults.fu_types.includes('mem'), 'Should not include mem (disabled)');
   });
 
-  it('should use all supported operations as fallback when none are specified', () => {
+  it('should use default dataflow fu_types as fallback when none are specified', () => {
     const input = {
       version: 1,
       architecture: {
@@ -201,13 +193,11 @@ describe('Architecture Converter - Functional Units', () => {
 
     const result = convertJsonToYaml(input);
 
-    // When no operations are specified, it should fall back to all supported instructions
-    assert.ok(Array.isArray(result.tile_defaults.operations));
-    assert.ok(result.tile_defaults.operations.length > 0, 'Should have fallback operations');
-    // Check a few common instructions are present in the fallback
-    assert.ok(result.tile_defaults.operations.includes('add'));
-    assert.ok(result.tile_defaults.operations.includes('mul'));
-    assert.ok(result.tile_defaults.operations.includes('load'));
+    assert.ok(Array.isArray(result.tile_defaults.fu_types));
+    assert.ok(result.tile_defaults.fu_types.length > 0, 'Should have fallback fu_types');
+    assert.ok(result.tile_defaults.fu_types.includes('add'));
+    assert.ok(result.tile_defaults.fu_types.includes('mul'));
+    assert.ok(result.tile_defaults.fu_types.includes('mem'));
   });
 
   it('should map cmp and sel function units correctly', () => {
@@ -230,8 +220,8 @@ describe('Architecture Converter - Functional Units', () => {
                 y: 0,
                 disabled: false,
                 tileFunctionalUnits: {
-                  cmp: true,  // maps to: icmp, fcmp
-                  sel: true   // maps to: sel
+                  cmp: true,
+                  sel: true
                 }
               }
             ]
@@ -241,14 +231,13 @@ describe('Architecture Converter - Functional Units', () => {
     };
 
     const result = convertJsonToYaml(input);
-    assert.ok(result.tile_defaults.operations.includes('icmp'), 'Should include icmp from cmp unit');
-    assert.ok(result.tile_defaults.operations.includes('fcmp'), 'Should include fcmp from cmp unit');
-    assert.ok(result.tile_defaults.operations.includes('sel'), 'Should include sel');
+    assert.ok(result.tile_defaults.fu_types.includes('cmp'), 'Should include cmp');
+    assert.ok(result.tile_defaults.fu_types.includes('sel'), 'Should include sel');
   });
 });
 
-describe('Architecture Converter - Tile Overrides', () => {
-  it('should produce empty tile_overrides (mapper does not support them)', () => {
+describe('Architecture Converter - Tile and Link Overrides', () => {
+  it('should emit existence: false tile_overrides for disabled tiles', () => {
     const input = {
       version: 1,
       architecture: {
@@ -272,7 +261,7 @@ describe('Architecture Converter - Tile Overrides', () => {
               {
                 x: 1,
                 y: 0,
-                disabled: true, // This tile is disabled
+                disabled: true,
                 tileFunctionalUnits: { alu: true, mul: true }
               },
               {
@@ -296,11 +285,17 @@ describe('Architecture Converter - Tile Overrides', () => {
     const result = convertJsonToYaml(input);
 
     assert.ok(Array.isArray(result.tile_overrides));
-    assert.equal(result.tile_overrides.length, 0, 'tile_overrides must be empty (mapper segfaults otherwise)');
+    assert.equal(result.tile_overrides.length, 1);
+    assert.deepEqual(result.tile_overrides[0], {
+      cgra_x: 0,
+      cgra_y: 0,
+      tile_x: 1,
+      tile_y: 0,
+      existence: false
+    });
   });
 
-  it('should include all tile operations in tile_defaults when tiles differ', () => {
-    // Tiles with different function units: tile_defaults should be the union
+  it('should emit per-tile fu_types overrides when tiles differ', () => {
     const input = {
       version: 1,
       architecture: {
@@ -312,21 +307,13 @@ describe('Architecture Converter - Tile Overrides', () => {
             x: 0,
             y: 0,
             perCgraRows: 2,
-            perCgraColumns: 1,
+            perCgraColumns: 2,
             configMemoryEntries: 10,
             PEs: [
-              {
-                x: 0,
-                y: 0,
-                disabled: false,
-                tileFunctionalUnits: { alu: true, mul: true, mem: false }
-              },
-              {
-                x: 0,
-                y: 1,
-                disabled: false,
-                tileFunctionalUnits: { alu: false, mul: false, mem: true } // Different - only mem enabled
-              }
+              { x: 0, y: 0, disabled: false, tileFunctionalUnits: { alu: true, mul: true, mem: false } },
+              { x: 1, y: 0, disabled: false, tileFunctionalUnits: { alu: true, mul: true, mem: false } },
+              { x: 0, y: 1, disabled: false, tileFunctionalUnits: { alu: true, mul: true, mem: false } },
+              { x: 1, y: 1, disabled: false, tileFunctionalUnits: { alu: false, mul: false, mem: true } }
             ]
           }
         ]
@@ -335,21 +322,66 @@ describe('Architecture Converter - Tile Overrides', () => {
 
     const result = convertJsonToYaml(input);
 
-    // tile_overrides should be empty
-    assert.ok(Array.isArray(result.tile_overrides));
-    assert.equal(result.tile_overrides.length, 0, 'tile_overrides must be empty');
+    assert.deepEqual(result.tile_defaults.fu_types, ['add', 'mul']);
+    assert.equal(result.tile_overrides.length, 1);
+    assert.deepEqual(result.tile_overrides[0], {
+      cgra_x: 0,
+      cgra_y: 0,
+      tile_x: 1,
+      tile_y: 1,
+      fu_types: ['mem'],
+      existence: true
+    });
+  });
 
-    // tile_defaults operations should be the union of all tile operations
-    const opsSet = new Set(result.tile_defaults.operations);
-    assert.ok(opsSet.has('load'), 'tile_defaults should include load from mem unit');
-    assert.ok(opsSet.has('store'), 'tile_defaults should include store from mem unit');
-    assert.ok(opsSet.has('add'), 'tile_defaults should include add from alu unit');
-    assert.ok(opsSet.has('mul'), 'tile_defaults should include mul from mul unit');
+  it('should emit existence: false link_overrides for disabled PEConnections', () => {
+    const input = {
+      version: 1,
+      architecture: {
+        multiCgraRows: 1,
+        multiCgraColumns: 1,
+        dataBitwidth: 32,
+        CGRAs: [
+          {
+            x: 0,
+            y: 0,
+            perCgraRows: 1,
+            perCgraColumns: 2,
+            configMemoryEntries: 10,
+            PEs: [
+              { id: 'pe-0-0-0-0', x: 0, y: 0, disabled: false, tileFunctionalUnits: { alu: true } },
+              { id: 'pe-0-0-0-1', x: 1, y: 0, disabled: false, tileFunctionalUnits: { alu: true } }
+            ]
+          }
+        ],
+        PEConnections: [
+          {
+            from: { peId: 'pe-0-0-0-0', direction: 'E' },
+            to: { peId: 'pe-0-0-0-1', direction: 'W' },
+            disabled: true
+          }
+        ]
+      }
+    };
+
+    const result = convertJsonToYaml(input);
+    assert.equal(result.link_overrides.length, 1);
+    assert.deepEqual(result.link_overrides[0], {
+      src_cgra_x: 0,
+      src_cgra_y: 0,
+      dst_cgra_x: 0,
+      dst_cgra_y: 0,
+      src_tile_x: 0,
+      src_tile_y: 0,
+      dst_tile_x: 1,
+      dst_tile_y: 0,
+      existence: false
+    });
   });
 });
 
 describe('Architecture Converter - Topology Conversion', () => {
-  it('should convert topology names to lowercase', () => {
+  it('should normalize topology names for dataflow ArchParser', () => {
     const input = {
       version: 1,
       architecture: {
@@ -380,7 +412,7 @@ describe('Architecture Converter - Topology Conversion', () => {
 
     const result = convertJsonToYaml(input);
 
-    assert.equal(result.multi_cgra_defaults.base_topology, 'kingmesh');
+    assert.equal(result.multi_cgra_defaults.base_topology, 'king_mesh');
     assert.equal(result.per_cgra_defaults.base_topology, 'ring');
   });
 });
