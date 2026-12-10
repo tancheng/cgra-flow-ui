@@ -987,11 +987,21 @@ export async function executeVerilogGenerationJob(job) {
   // By default, translate RTL using pure PyMTL3 VerilogTranslationPass without
   // invoking Verilator / g++ C++ compilation (which consumes 6-12+ GB RAM and
   // OOMs on small-memory servers). Set VERILOG_RUN_SIM=true to opt into full
-  // Verilator co-simulation.
-  const runVerilatorSim = process.env.VERILOG_RUN_SIM === 'true';
+  // Verilator co-simulation in Docker mode.
+  const isDirectMode = RUNNER_EXECUTION_MODE === 'direct';
+  const runVerilatorSim = !isDirectMode && process.env.VERILOG_RUN_SIM === 'true';
+  const vectorCgraRoot = process.env.VECTORCGRA_ROOT || '/cgra';
+  const vectorCgraPython = process.env.VECTORCGRA_PYTHON_PATH || '/cgra/venv/bin/python3';
+
   const pythonWrapperPath = path.join(jobDir, 'run_verilog_gen.py');
-  const archYamlInContainer = '/tmp/architecture.yaml';
-  const verilogOutputDir = '/tmp/verilog';
+  const absoluteVerilogDir = path.resolve(verilogDir);
+  const absoluteArchYamlPath = path.resolve(archYamlPath);
+  const absolutePythonWrapper = path.resolve(pythonWrapperPath);
+  const archYamlArg = isDirectMode ? absoluteArchYamlPath : '/tmp/architecture.yaml';
+  const verilogOutputArg = isDirectMode ? absoluteVerilogDir : '/tmp/verilog';
+
+  const firstCgra = (architectureData.architecture?.CGRAs || [])[0] || {};
+  const gridDesc = `${architectureData.architecture?.multiCgraRows ?? 1}x${architectureData.architecture?.multiCgraColumns ?? 1} CGRA (${firstCgra.perCgraRows ?? '?'}x${firstCgra.perCgraColumns ?? '?'} tiles)`;
 
   const pythonScript = `#!/usr/bin/env python3
 import sys
@@ -999,13 +1009,14 @@ import os
 import traceback
 
 # Add the parent of VectorCGRA to the path so 'import VectorCGRA' resolves correctly
-sys.path.insert(0, '/cgra')
+sys.path.insert(0, ${JSON.stringify(vectorCgraRoot)})
 
 from pymtl3.passes.backends.verilog.translation.VerilogTranslationPass import VerilogTranslationPass
 from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test
 from VectorCGRA.cgra.test import CgraTemplateRTL_test
 
 RUN_VERILATOR_SIM = ${runVerilatorSim ? 'True' : 'False'}
+IS_DIRECT_MODE = ${isDirectMode ? 'True' : 'False'}
 
 def _translate_only_config(model, cmdline_opts, duts=None):
     target_names = duts if duts else ['dut']
@@ -1020,8 +1031,8 @@ def _noop_run_sim(test_harness, max_cycles=200):
     print("Skipped Verilator C++ compilation & simulation (translation-only mode to avoid OOM)")
 
 def main():
-    arch_yaml_path = '${archYamlInContainer}'
-    output_dir = '${verilogOutputDir}'
+    arch_yaml_path = ${JSON.stringify(archYamlArg)}
+    output_dir = ${JSON.stringify(verilogOutputArg)}
 
     if not RUN_VERILATOR_SIM:
         MeshMultiCgraTemplateRTL_test.config_model_with_cmdline_opts = _translate_only_config
@@ -1052,13 +1063,16 @@ def main():
         traceback.print_exc()
         success = False
 
-    try:
-        MeshMultiCgraTemplateRTL_test.test_mesh_multi_hetero_cgra(cmdline_opts, arch_yaml_path)
-        print("SUCCESS: test_mesh_multi_hetero_cgra completed")
-    except Exception as e:
-        print(f"FAILED: test_mesh_multi_hetero_cgra failed: {e}")
-        traceback.print_exc()
-        success = False
+    # In cloud direct mode (512MB RAM), skip the much larger multi-CGRA mesh elaboration
+    # once single-CGRA CgraTemplateRTL SVerilog has already been generated.
+    if not IS_DIRECT_MODE:
+        try:
+            MeshMultiCgraTemplateRTL_test.test_mesh_multi_hetero_cgra(cmdline_opts, arch_yaml_path)
+            print("SUCCESS: test_mesh_multi_hetero_cgra completed")
+        except Exception as e:
+            print(f"FAILED: test_mesh_multi_hetero_cgra failed: {e}")
+            traceback.print_exc()
+            success = False
 
     # List generated files
     print("\\nGenerated Verilog files:")
@@ -1077,59 +1091,70 @@ def main():
 if __name__ == '__main__':
     main()
 `;
-  
-  await fs.writeFile(pythonWrapperPath, pythonScript, 'utf8');
-  console.log(`  ✓ Created VectorCGRA test wrapper script`);
 
-  // Step 4: Verify Docker image exists
-  await verifyDockerImage();
+  await fs.writeFile(pythonWrapperPath, pythonScript, 'utf8');
+  console.log(`  ✓ Created VectorCGRA test wrapper script (mode: ${RUNNER_EXECUTION_MODE})`);
+
+  // Step 4: Verify execution environment
+  if (!isDirectMode) {
+    await verifyDockerImage();
+  }
 
   // Ensure storage bucket exists
   await ensureGraphBucket();
 
-  // Step 5: Run VectorCGRA test in Docker using Python wrapper
-  const absoluteVerilogDir = path.resolve(verilogDir);
-  const absoluteArchYamlPath = path.resolve(archYamlPath);
-  const absolutePythonWrapper = path.resolve(pythonWrapperPath);
-
-  const dockerCommand = [
-    'docker run --rm',
-    dockerRunUserShellFragment(),
-    `-v "${absoluteArchYamlPath}:${archYamlInContainer}"`,
-    `-v "${absoluteVerilogDir}:${verilogOutputDir}"`,
-    `-v "${absolutePythonWrapper}:/tmp/run_verilog_gen.py"`,
-    `-w /cgra`,
-    DOCKER_IMAGE,
-    'python3 /tmp/run_verilog_gen.py'
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  console.log(`  Running VectorCGRA test in Docker...`);
-
+  // Step 5: Run VectorCGRA translation (directly in slim cloud container or via Docker)
   let stdout = '';
   let stderr = '';
   let exitCode = 0;
+  let termSignal = null;
+  let timedOut = false;
 
   try {
-    const result = await execAsync(dockerCommand, {
-      timeout: VERILOG_DOCKER_TIMEOUT_MS,
-      maxBuffer: 50 * 1024 * 1024 // 50MB buffer for large Verilog output
-    });
-    stdout = result.stdout;
-    stderr = result.stderr;
-    console.log(`  ✓ VectorCGRA test completed`);
+    if (isDirectMode) {
+      console.log(`  Running VectorCGRA SVerilog translation directly (${vectorCgraPython})...`);
+      const result = await execFileAsync(vectorCgraPython, [absolutePythonWrapper], {
+        cwd: absoluteVerilogDir,
+        timeout: VERILOG_DOCKER_TIMEOUT_MS,
+        maxBuffer: 50 * 1024 * 1024
+      });
+      stdout = result.stdout;
+      stderr = result.stderr;
+    } else {
+      const dockerCommand = [
+        'docker run --rm',
+        dockerRunUserShellFragment(),
+        `-v "${absoluteArchYamlPath}:${archYamlArg}"`,
+        `-v "${absoluteVerilogDir}:${verilogOutputArg}"`,
+        `-v "${absolutePythonWrapper}:/tmp/run_verilog_gen.py"`,
+        `-w /cgra`,
+        DOCKER_IMAGE,
+        'python3 /tmp/run_verilog_gen.py'
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      console.log(`  Running VectorCGRA test in Docker...`);
+      const result = await execAsync(dockerCommand, {
+        timeout: VERILOG_DOCKER_TIMEOUT_MS,
+        maxBuffer: 50 * 1024 * 1024 // 50MB buffer for large Verilog output
+      });
+      stdout = result.stdout;
+      stderr = result.stderr;
+    }
+    console.log(`  ✓ VectorCGRA SVerilog generation completed`);
   } catch (execError) {
-    // execAsync throws on non-zero exit codes
     stdout = execError.stdout || '';
-    stderr = execError.stderr || execError.message;
-    exitCode = execError.code || 1;
-    console.log(`  ✗ VectorCGRA test failed with exit code ${exitCode}`);
+    stderr = execError.stderr || execError.message || '';
+    termSignal = execError.signal || null;
+    timedOut = Boolean(execError.killed && termSignal === 'SIGTERM');
+    exitCode = typeof execError.code === 'number' ? execError.code : (termSignal === 'SIGKILL' ? 137 : 1);
+    console.log(`  ✗ VectorCGRA SVerilog generation failed (code=${exitCode}, signal=${termSignal || 'none'})`);
   }
 
   // Always print full output so errors are visible in runner logs
-  if (stdout) console.log(`  [Docker stdout]\n${stdout.substring(0, 5000)}`);
-  if (stderr) console.log(`  [Docker stderr]\n${stderr.substring(0, 5000)}`);
+  if (stdout) console.log(`  [SVerilog stdout]\n${stdout.substring(0, 5000)}`);
+  if (stderr) console.log(`  [SVerilog stderr]\n${stderr.substring(0, 5000)}`);
 
   const endTime = Date.now();
   const executionTimeMs = endTime - startTime;
@@ -1152,7 +1177,7 @@ if __name__ == '__main__':
       const stats = await fs.stat(localPath);
       const fileBuffer = await fs.readFile(localPath);
       const storagePath = `jobs/${job.id}/verilog/${verilogFile}`;
-      
+
       const { error: uploadError } = await supabase.storage
         .from(GRAPH_BUCKET)
         .upload(storagePath, fileBuffer, {
@@ -1180,10 +1205,25 @@ if __name__ == '__main__':
     }
   }
 
-  // Step 7: Parse errors if test failed
+  // Step 7: Parse errors if generation failed, with clear OOM / crash guidance
   let errorMessage = null;
   if (exitCode !== 0) {
-    errorMessage = parsePytestErrors(stderr || stdout);
+    const combined = `${stderr}\n${stdout}`;
+    const isOom =
+      termSignal === 'SIGKILL' ||
+      exitCode === 137 ||
+      /MemoryError|Cannot allocate memory|std::bad_alloc|\bKilled\b/i.test(combined);
+    if (isOom) {
+      errorMessage =
+        `SVerilog generation crashed (out of memory) for this architecture: ${gridDesc}. ` +
+        'The CGRA model is too large for the cloud runner memory limit — please try a smaller CGRA (e.g., 2x2 tiles or fewer functional units) and run Generate again.';
+    } else if (timedOut) {
+      errorMessage =
+        `SVerilog generation timed out for this architecture: ${gridDesc}. ` +
+        'Please try a smaller CGRA (e.g., 2x2 tiles) and run Generate again.';
+    } else {
+      errorMessage = parsePytestErrors(stderr || stdout);
+    }
   }
 
   // Step 8: Build result info

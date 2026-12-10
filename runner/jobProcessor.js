@@ -151,10 +151,11 @@ export async function executeJobFake(job) {
  */
 export async function executeJob(job) {
   const executionMode = (process.env.RUNNER_EXECUTION_MODE || 'docker').toLowerCase();
-  if (executionMode === 'direct' && job.type !== 'mapping') {
+  const directSupportedTypes = new Set(['mapping', 'verilog-generation']);
+  if (executionMode === 'direct' && !directSupportedTypes.has(job.type)) {
     throw new Error(
       `Job type "${job.type}" is not supported in online demo (direct) mode. ` +
-      'Only "mapping" jobs run on the cloud runner; use the local Docker runner for verification, SVerilog generation, synthesis, and layout.'
+      'Mapping and SVerilog generation run on the cloud runner; use the local Docker runner for full test suites, synthesis, and layout.'
     );
   }
 
