@@ -14,8 +14,9 @@
  */
 
 import { promises as fs } from 'fs';
+import { tmpdir } from 'os';
 import path from 'path';
-import { exec } from 'child_process';
+import { exec, spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { config } from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
@@ -40,16 +41,60 @@ const supabase = createClient(
 );
 
 // Configuration
+const RUNNER_EXECUTION_MODE = (process.env.RUNNER_EXECUTION_MODE || 'docker').toLowerCase();
+const VECTORCGRA_ROOT = process.env.VECTORCGRA_ROOT || '/cgra';
+const VECTORCGRA_PYTHON_PATH = process.env.VECTORCGRA_PYTHON_PATH || '/cgra/venv/bin/python3';
 const CASES_FILE_PATH = process.env.CASES_FILE_PATH
   || path.resolve(__dirname, '../CGRA-Flow-sample/cases.txt');
 
 const DOCKER_IMAGE = process.env.DOCKER_IMAGE || 'cgra/cgra-flow:web-ui';
 const TEST_DOCKER_TIMEOUT_MS = parseInt(process.env.TEST_DOCKER_TIMEOUT_MS || '600000', 10);
+const DIRECT_TEST_TIMEOUT_MS = parseInt(process.env.DIRECT_TEST_TIMEOUT_MS || '180000', 10);
 const STDOUT_CAP_BYTES = 8 * 1024; // 8 KB
+
+// Curated pure-Python PyMTL3 RTL simulation tests safe for 512MB cloud runner
+const DIRECT_CLOUD_TEST_CASES = [
+  {
+    label: 'CtrlMemDynamicRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest mem/ctrl/test/CtrlMemDynamicRTL_test.py -xvs',
+    file: 'mem/ctrl/test/CtrlMemDynamicRTL_test.py',
+    caseName: null,
+  },
+  {
+    label: 'ConstQueueDynamicRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest mem/const/test/ConstQueueDynamicRTL_test.py -xvs',
+    file: 'mem/const/test/ConstQueueDynamicRTL_test.py',
+    caseName: null,
+  },
+  {
+    label: 'DataMemControllerRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest mem/data/test/DataMemControllerRTL_test.py -xvs',
+    file: 'mem/data/test/DataMemControllerRTL_test.py',
+    caseName: null,
+  },
+  {
+    label: 'ControllerRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest controller/test/ControllerRTL_test.py -xvs',
+    file: 'controller/test/ControllerRTL_test.py',
+    caseName: null,
+  },
+  {
+    label: 'TileRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest tile/test/TileRTL_test.py -xvs',
+    file: 'tile/test/TileRTL_test.py',
+    caseName: null,
+  },
+  {
+    label: 'RingNetworkRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest noc/PyOCN/pymtl3_net/ringnet/test/RingNetworkRTL_test.py -xvs',
+    file: 'noc/PyOCN/pymtl3_net/ringnet/test/RingNetworkRTL_test.py',
+    caseName: null,
+  },
+];
 
 // Validate Docker image name to prevent shell injection
 const DOCKER_IMAGE_PATTERN = /^[a-z0-9][a-z0-9._/:@-]*$/i;
-if (!DOCKER_IMAGE_PATTERN.test(DOCKER_IMAGE)) {
+if (RUNNER_EXECUTION_MODE !== 'direct' && !DOCKER_IMAGE_PATTERN.test(DOCKER_IMAGE)) {
   throw new Error(`Invalid DOCKER_IMAGE format: "${DOCKER_IMAGE}"`);
 }
 
@@ -115,12 +160,94 @@ export async function parseCasesFile(filePath = CASES_FILE_PATH) {
 }
 
 /**
- * Run a single test case in Docker and return the result.
+ * Run a single pure-Python PyMTL3 pytest case directly (no Docker / no Verilator).
+ */
+async function runTestCaseDirect(caseEntry) {
+  const startTime = Date.now();
+  const vectorCgraDir = path.join(VECTORCGRA_ROOT, 'VectorCGRA');
+  const testTarget = caseEntry.caseName
+    ? `${path.join(vectorCgraDir, caseEntry.file)}::${caseEntry.caseName}`
+    : path.join(vectorCgraDir, caseEntry.file);
+  const workDir = await fs.mkdtemp(path.join(tmpdir(), 'cgra-pytest-'));
+
+  return new Promise((resolve) => {
+    let timedOut = false;
+    let outputBuffer = '';
+
+    const child = spawn(
+      VECTORCGRA_PYTHON_PATH,
+      ['-m', 'pytest', testTarget, '-xvs', '-o', `cache_dir=${path.join(workDir, '.pytest_cache')}`],
+      {
+        cwd: workDir,
+        env: {
+          ...process.env,
+          PYTHONPATH: `${VECTORCGRA_ROOT}:${vectorCgraDir}`,
+          PYTHONDONTWRITEBYTECODE: '1',
+        },
+      }
+    );
+
+    child.stdout?.on('data', (chunk) => { outputBuffer += chunk.toString(); });
+    child.stderr?.on('data', (chunk) => { outputBuffer += chunk.toString(); });
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, DIRECT_TEST_TIMEOUT_MS);
+
+    child.on('close', async (code, signal) => {
+      clearTimeout(timer);
+      await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      const durationMs = Date.now() - startTime;
+
+      const stdout = outputBuffer.length > STDOUT_CAP_BYTES
+        ? `[...truncated]\n${outputBuffer.slice(-STDOUT_CAP_BYTES)}`
+        : outputBuffer;
+
+      if (timedOut) {
+        resolve({
+          status: 'fail',
+          stdout: `Timed out after ${Math.round(DIRECT_TEST_TIMEOUT_MS / 1000)}s\n${stdout}`,
+          durationMs,
+        });
+      } else if (signal === 'SIGKILL' || code === 137) {
+        resolve({
+          status: 'fail',
+          stdout: `Test killed (out of memory on 512MB cloud runner).\n${stdout}`,
+          durationMs,
+        });
+      } else {
+        resolve({
+          status: code === 0 ? 'pass' : 'fail',
+          stdout,
+          durationMs,
+        });
+      }
+    });
+
+    child.on('error', async (err) => {
+      clearTimeout(timer);
+      await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
+      resolve({
+        status: 'fail',
+        stdout: `Failed to spawn pytest (${VECTORCGRA_PYTHON_PATH}): ${err.message}`,
+        durationMs: Date.now() - startTime,
+      });
+    });
+  });
+}
+
+/**
+ * Run a single test case (directly in cloud direct mode, or inside Docker).
  *
  * @param {object} caseEntry - Parsed case from parseCasesFile
  * @returns {Promise<{status:'pass'|'fail', stdout:string, durationMs:number}>}
  */
 export async function runTestCase(caseEntry) {
+  if (RUNNER_EXECUTION_MODE === 'direct') {
+    return runTestCaseDirect(caseEntry);
+  }
+
   const startTime = Date.now();
 
   // Build the docker command. The working dir inside the container matches
@@ -185,7 +312,6 @@ export async function runTestCase(caseEntry) {
 /**
  * Patch jobs.info in Supabase with the current test case array.
  *
- * @param {import('@supabase/supabase-js').SupabaseClient} supabase
  * @param {string} jobId
  * @param {object} info - Full info object to write
  */
@@ -202,17 +328,22 @@ async function patchJobInfo(jobId, info) {
 }
 
 /**
- * Execute a run_tests job: parse cases.txt, run each test sequentially in
- * Docker, and stream incremental progress back via jobs.info.
+ * Execute a run_tests job: parse cases.txt (or use cloud-safe subset in direct mode),
+ * run each test sequentially, and stream incremental progress back via jobs.info.
  *
  * @param {object} job - Job row from Supabase
- * @param {import('@supabase/supabase-js').SupabaseClient} supabase
  * @returns {Promise<object>} Final info object (same shape as jobs.info)
  */
 export async function executeRunTestsJob(job) {
-  console.log(`  Parsing cases from: ${CASES_FILE_PATH}`);
+  const parsed = RUNNER_EXECUTION_MODE === 'direct'
+    ? DIRECT_CLOUD_TEST_CASES
+    : await parseCasesFile();
+  if (RUNNER_EXECUTION_MODE === 'direct') {
+    console.log(`  Using ${parsed.length} cloud-safe PyMTL3 RTL test case(s) (direct mode)`);
+  } else {
+    console.log(`  Parsing cases from: ${CASES_FILE_PATH}`);
+  }
 
-  const parsed = await parseCasesFile();
   const total = parsed.length;
 
   if (total === 0) {
