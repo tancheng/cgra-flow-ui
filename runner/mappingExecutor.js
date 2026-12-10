@@ -265,7 +265,7 @@ export async function executeMappingJob(job) {
 
       try {
         const benchmarkResult = RUNNER_EXECUTION_MODE === 'direct'
-          ? await processBenchmarkDirect(jobDir, job.id, benchmark, archYamlPath)
+          ? await processBenchmarkDirect(jobDir, job.id, benchmark, archYamlPath, job.info.custom_kernel || null)
           : await processBenchmark(jobDir, job.id, benchmark, archYamlPath);
         results[benchmark] = {
           status: 'success',
@@ -380,11 +380,123 @@ async function verifyDockerImage() {
   }
 }
 
+const CUSTOM_KERNEL_MAX_BYTES = 64 * 1024;
+const CUSTOM_COMPILE_TIMEOUT_MS = 25000;
+
 /**
- * Process a single benchmark by invoking mlir-neura-opt directly on precompiled MLIR.
+ * Validate and compile a user-uploaded .c/.cpp/.mlir custom kernel into MLIR + DOT graph.
  */
-async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath) {
-  const benchCfg = DIRECT_BENCHMARK_CONFIGS[benchmark];
+async function prepareCustomKernelMlir(customKernel, benchmarkDir, benchmark) {
+  const filename = String(customKernel.filename || '').trim();
+  const content = typeof customKernel.content === 'string' ? customKernel.content : '';
+  if (!content.trim()) {
+    throw new Error('Uploaded custom kernel file is empty.');
+  }
+  if (Buffer.byteLength(content, 'utf8') > CUSTOM_KERNEL_MAX_BYTES) {
+    throw new Error(`Uploaded custom kernel exceeds ${CUSTOM_KERNEL_MAX_BYTES / 1024}KB limit.`);
+  }
+
+  const ext = path.extname(filename).toLowerCase();
+  const allowedExts = ['.c', '.cpp', '.cc', '.cxx', '.mlir'];
+  if (!allowedExts.includes(ext)) {
+    throw new Error(`Unsupported custom kernel file type "${ext}". Allowed: ${allowedExts.join(', ')}`);
+  }
+
+  const absBenchmarkDir = path.resolve(benchmarkDir);
+  const inputMlirPath = path.join(absBenchmarkDir, `${benchmark}.mlir`);
+
+  if (ext === '.mlir') {
+    await fs.writeFile(inputMlirPath, content, 'utf8');
+  } else {
+    // Reject absolute or parent-traversal #include paths in untrusted C/C++ uploads
+    const unsafeInclude = /^\s*#\s*include\s*[<"](?:\/|\.\.)/m;
+    if (unsafeInclude.test(content)) {
+      throw new Error('Disallowed #include path (absolute or parent-directory includes are not permitted).');
+    }
+
+    const srcPath = path.join(absBenchmarkDir, `custom_input${ext}`);
+    const fullLlPath = path.join(absBenchmarkDir, 'custom-full.ll');
+    const onlyLlPath = path.join(absBenchmarkDir, 'custom-only.ll');
+    await fs.writeFile(srcPath, content, 'utf8');
+
+    const compiler = ext === '.c' ? 'clang' : 'clang++';
+    const stdFlag = ext === '.c' ? '-std=c11' : '-std=c++17';
+
+    try {
+      await execFileAsync(
+        compiler,
+        ['-S', '-emit-llvm', '-O3', '-fno-vectorize', '-fno-unroll-loops', stdFlag, '-o', fullLlPath, srcPath],
+        { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+      );
+    } catch (err) {
+      const detail = (err.stderr || err.message || '').trim().slice(-600);
+      throw new Error(`${compiler} failed to compile ${filename}: ${detail}`);
+    }
+
+    try {
+      await execFileAsync(
+        'llvm-extract',
+        ['--rfunc=.*kernel.*', fullLlPath, '-o', onlyLlPath],
+        { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+      );
+    } catch (err) {
+      const detail = (err.stderr || err.message || '').trim().slice(-400);
+      throw new Error(
+        `llvm-extract failed for ${filename} — ensure your target function name contains "kernel" (e.g., void kernel_foo(...)). Details: ${detail}`
+      );
+    }
+
+    try {
+      await execFileAsync(
+        'mlir-translate',
+        ['--import-llvm', onlyLlPath, '-o', inputMlirPath],
+        { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+      );
+    } catch (err) {
+      const detail = (err.stderr || err.message || '').trim().slice(-400);
+      throw new Error(`mlir-translate failed for ${filename}: ${detail}`);
+    }
+  }
+
+  // Best-effort dataflow DOT generation for the uploaded kernel
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      MLIR_NEURA_OPT_PATH,
+      [
+        inputMlirPath,
+        '--assign-accelerator',
+        '--lower-llvm-to-neura',
+        '--promote-input-arg-to-const',
+        '--fold-constant',
+        '--canonicalize-return',
+        '--canonicalize-live-in',
+        '--leverage-predicated-value',
+        '--transform-ctrl-to-data-flow',
+        '--fold-constant',
+        '--view-op-graph'
+      ],
+      { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+    );
+    const combined = `${stdout}\n${stderr}`;
+    const dotMatch = combined.match(/digraph G \{[\s\S]*?\n\}/);
+    if (dotMatch) {
+      await fs.writeFile(path.join(absBenchmarkDir, `${benchmark}_kernel.dot`), dotMatch[0], 'utf8');
+    }
+  } catch (dotErr) {
+    console.warn(`    ⚠️  Custom kernel DOT generation skipped: ${dotErr.message}`);
+  }
+
+  return inputMlirPath;
+}
+
+/**
+ * Process a single benchmark by invoking mlir-neura-opt directly on precompiled or uploaded MLIR.
+ */
+async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath, customKernel = null) {
+  const isCustom = Boolean(customKernel && benchmark === customKernel.name);
+  const benchCfg = isCustom
+    ? { mapToAcceleratorOpts: 'mapping-strategy=heuristic' }
+    : DIRECT_BENCHMARK_CONFIGS[benchmark];
   if (!benchCfg) {
     throw new Error(
       `Unsupported benchmark "${benchmark}" in direct mode. Supported benchmarks: ${Object.keys(DIRECT_BENCHMARK_CONFIGS).join(', ')}`
@@ -399,21 +511,26 @@ async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath) {
   // Copy architecture.yaml into benchmark directory for archival in job package
   await fs.copyFile(absoluteArchYamlPath, path.join(benchmarkDir, 'architecture.yaml'));
 
-  const precompiledDir = path.join(DIRECT_BENCHMARKS_DIR, benchmark);
-  const inputMlirPath = path.join(precompiledDir, benchCfg.mlirFile);
-  try {
-    await fs.access(inputMlirPath);
-  } catch {
-    throw new Error(`Precompiled MLIR file not found: ${inputMlirPath}`);
-  }
+  let inputMlirPath;
+  if (isCustom) {
+    inputMlirPath = await prepareCustomKernelMlir(customKernel, benchmarkDir, benchmark);
+  } else {
+    const precompiledDir = path.join(DIRECT_BENCHMARKS_DIR, benchmark);
+    inputMlirPath = path.join(precompiledDir, benchCfg.mlirFile);
+    try {
+      await fs.access(inputMlirPath);
+    } catch {
+      throw new Error(`Precompiled MLIR file not found: ${inputMlirPath}`);
+    }
 
-  // Copy precompiled dataflow DOT graph into benchmark directory if available
-  const precompiledDotPath = path.join(precompiledDir, benchCfg.dotFile);
-  const localDotPath = path.join(benchmarkDir, `${benchmark}_kernel.dot`);
-  try {
-    await fs.copyFile(precompiledDotPath, localDotPath);
-  } catch {
-    console.warn(`    ⚠️  Precompiled DOT file not found at ${precompiledDotPath}`);
+    // Copy precompiled dataflow DOT graph into benchmark directory if available
+    const precompiledDotPath = path.join(precompiledDir, benchCfg.dotFile);
+    const localDotPath = path.join(benchmarkDir, `${benchmark}_kernel.dot`);
+    try {
+      await fs.copyFile(precompiledDotPath, localDotPath);
+    } catch {
+      console.warn(`    ⚠️  Precompiled DOT file not found at ${precompiledDotPath}`);
+    }
   }
 
   const mappingMlirPath = path.join(absoluteBenchmarkDir, `${benchmark}_mapping.mlir`);

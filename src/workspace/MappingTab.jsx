@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -14,6 +14,7 @@ import ErrorIcon from '@mui/icons-material/Error';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import DownloadIcon from '@mui/icons-material/Download';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import DotGraph from './DotGraph';
@@ -41,8 +42,12 @@ function MappingTab({
   onStartMapping,
   onGenerateSverilog,
   selectedBenchmarkNames,
-  currentBenchmark
+  currentBenchmark,
+  customKernel = null,
+  onUploadCustomKernel,
+  onClearCustomKernel
 }) {
+  const fileInputRef = useRef(null);
   // Graph view mode: 'dataflow' (DotGraph) or 'dependency' (DependencyGraph)
   const [graphViewMode, setGraphViewMode] = useState('dependency');
 
@@ -361,9 +366,18 @@ function MappingTab({
 
         {/* Benchmark selection and Start button */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            Selected: {selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : 'None'}
-          </Typography>
+          {customKernel ? (
+            <Chip
+              size="small"
+              color="secondary"
+              label={`Custom: ${customKernel.filename}`}
+              onDelete={isLocked ? undefined : onClearCustomKernel}
+            />
+          ) : (
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Selected: {selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : 'None'}
+            </Typography>
+          )}
           {currentBenchmark && (
             <Chip
               size="small"
@@ -373,9 +387,37 @@ function MappingTab({
             />
           )}
           <Box sx={{ flex: 1 }} />
+          {onUploadCustomKernel && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".c,.cpp,.cc,.cxx,.mlir"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onUploadCustomKernel(file);
+                  e.target.value = '';
+                }}
+              />
+              <Tooltip title="Upload your own .c, .cpp, or .mlir file (C/C++ function name must contain 'kernel')">
+                <span>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    disabled={isLocked}
+                    onClick={() => fileInputRef.current?.click()}
+                    startIcon={<UploadFileIcon />}
+                  >
+                    Upload .c/.cpp/.mlir
+                  </Button>
+                </span>
+              </Tooltip>
+            </>
+          )}
           <Button
             variant="contained"
-            disabled={isLocked || selectedBenchmarkNames.length === 0}
+            disabled={isLocked || (!customKernel && selectedBenchmarkNames.length === 0)}
             onClick={onStartMapping}
             startIcon={<PlayArrowIcon />}
           >
@@ -421,7 +463,14 @@ MappingTab.propTypes = {
   onStartMapping: PropTypes.func.isRequired,
   onGenerateSverilog: PropTypes.func,
   selectedBenchmarkNames: PropTypes.arrayOf(PropTypes.string).isRequired,
-  currentBenchmark: PropTypes.string
+  currentBenchmark: PropTypes.string,
+  customKernel: PropTypes.shape({
+    name: PropTypes.string,
+    filename: PropTypes.string,
+    content: PropTypes.string
+  }),
+  onUploadCustomKernel: PropTypes.func,
+  onClearCustomKernel: PropTypes.func
 };
 
 export default MappingTab;

@@ -67,3 +67,14 @@ jobs:
         run: |
           docker push "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
           docker push "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+
+      - name: Trigger Render redeploy (if secret configured)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+            echo "Triggered Render redeploy via deploy hook."
+          else
+            echo "RENDER_DEPLOY_HOOK_URL secret is not set; skipping automatic Render redeploy."
+          fi
