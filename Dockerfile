@@ -111,12 +111,24 @@ RUN set -euo pipefail; \
     done; \
     cp /cgra/dataflow/test/arch_spec/architecture.yaml /opt/benchmarks/default_architecture.yaml; \
     rm -f /tmp/*.ll; \
+    # Stage stripped clang/llvm-extract/mlir-translate + clang builtin headers for custom .c/.cpp upload
+    for tool in clang llvm-extract mlir-translate; do \
+      TOOL_PATH="$(command -v "$tool")"; \
+      cp -L "$TOOL_PATH" "/opt/bin/$tool"; \
+      strip --strip-unneeded "/opt/bin/$tool" || true; \
+      ldd "/opt/bin/$tool" | awk '/=> \/cgra\// {print $3}' | xargs -r -I{} cp -L {} /opt/lib/; \
+    done; \
+    ln -sf clang /opt/bin/clang++; \
+    mkdir -p /opt/clang-lib; \
+    if [ -d /cgra/llvm-project/build/lib/clang ]; then \
+      cp -a /cgra/llvm-project/build/lib/clang /opt/clang-lib/clang; \
+    fi; \
     # Stage Python venv + VectorCGRA (without .git/caches) for low-memory direct SVerilog translation
     cp -a /cgra/venv /opt/venv; \
     find /opt/venv -type d -name "__pycache__" -prune -exec rm -rf {} +; \
     mkdir -p /opt/VectorCGRA; \
     tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
-    ls -lh /opt/benchmarks/*/*
+    ls -lh /opt/bin /opt/benchmarks/*/*
 
 # ============================================
 # Stage 2: Install Node 22 runner production dependencies
@@ -141,6 +153,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     graphviz \
     python3.12 \
+    libc6-dev \
+    libstdc++-13-dev \
     libstdc++6 \
     libzstd1 \
     zlib1g \
@@ -153,8 +167,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy Node 22 runtime binary
 COPY --from=node-deps /usr/local/bin/node /usr/local/bin/node
 
-# Copy stripped mlir-neura-opt, private shared libs, precompiled benchmarks, and VectorCGRA Python env
-COPY --from=extractor /opt/bin/mlir-neura-opt /usr/local/bin/mlir-neura-opt
+# Copy stripped mlir-neura-opt, clang/llvm-extract/mlir-translate, private shared libs, precompiled benchmarks, and VectorCGRA Python env
+COPY --from=extractor /opt/bin/ /usr/local/bin/
+COPY --from=extractor /opt/clang-lib/ /usr/local/lib/
 COPY --from=extractor /opt/lib/ /opt/lib/
 COPY --from=extractor /opt/benchmarks/ /opt/benchmarks/
 COPY --from=extractor /opt/venv /cgra/venv
@@ -278,6 +293,23 @@ RUN set -e; \
       > /tmp/smoke/smoke_verilog.py && \
     /cgra/venv/bin/python3 /tmp/smoke/smoke_verilog.py && \
     ls -lh /tmp/smoke/verilog/*.v && \
+    mkdir -p /tmp/smoke/custom && cd /tmp/smoke/custom && \
+    printf '%s\n' \
+      'void kernel_custom_add(const int *a, const int *b, int *c) {' \
+      '  for (int i = 0; i < 16; ++i) c[i] = a[i] + b[i];' \
+      '}' \
+      > /tmp/smoke/custom/custom.c && \
+    clang -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c11 -o /tmp/smoke/custom/full.ll /tmp/smoke/custom/custom.c && \
+    llvm-extract --rfunc=".*kernel.*" /tmp/smoke/custom/full.ll -o /tmp/smoke/custom/only.ll && \
+    mlir-translate --import-llvm /tmp/smoke/custom/only.ll -o /tmp/smoke/custom/custom.mlir && \
+    /usr/local/bin/mlir-neura-opt /tmp/smoke/custom/custom.mlir \
+      --assign-accelerator --lower-llvm-to-neura --promote-input-arg-to-const \
+      --fold-constant --canonicalize-return --canonicalize-live-in \
+      --leverage-predicated-value --transform-ctrl-to-data-flow --fold-constant \
+      --insert-data-mov --map-to-accelerator=mapping-strategy=heuristic \
+      --architecture-spec=/opt/benchmarks/default_architecture.yaml \
+      --generate-code -o /tmp/smoke/custom/custom_mapping.mlir && \
+    test -s /tmp/smoke/custom/tmp-generated-instructions.yaml && \
     rm -rf /tmp/smoke /opt/benchmarks/default_architecture.yaml
 
 # Run as non-root UID 1000 (existing 'ubuntu' user in ubuntu:24.04)
