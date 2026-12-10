@@ -95,13 +95,17 @@ export function createInstructionPeLayer(root) {
           rect.style('filter', null);
         }
 
-        // Update position label
+        // Update position & timestep label
         node
           .select('text.pe-position-label')
           .attr('x', PE_SIZE / 2)
           .attr('y', PE_SIZE / 2 - 6)
           .attr('fill', isActive ? PE_LABEL_FILL : PE_LABEL_INACTIVE_FILL)
-          .text(`(${datum.column},${datum.row})`);
+          .text(
+            isActive && instruction.timestep !== undefined
+              ? `(${datum.column},${datum.row}) t=${instruction.timestep}`
+              : `(${datum.column},${datum.row})`
+          );
 
         // Update opcode label
         node

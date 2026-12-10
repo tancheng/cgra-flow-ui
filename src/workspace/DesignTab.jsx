@@ -1,4 +1,4 @@
-import { Box, Button, Tooltip, Typography } from '@mui/material';
+import { Box, Button, FormControl, MenuItem, Select, Tooltip, Typography } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import PropTypes from 'prop-types';
 import MainCanvas from './MainCanvas';
@@ -13,11 +13,18 @@ function DesignTab({
   mappingInfo,
   disabled,
   onCompileAndMap,
-  selectedBenchmarkNames = []
+  selectedBenchmarkNames = [],
+  availableBenchmarkNames = [],
+  currentBenchmark = '',
+  onSelectBenchmark
 }) {
   const canCompile = !disabled && selectedBenchmarkNames.length > 0 && Boolean(onCompileAndMap);
   const benchmarkSummary =
     selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : 'None selected';
+  const dropdownValue =
+    currentBenchmark && availableBenchmarkNames.includes(currentBenchmark)
+      ? currentBenchmark
+      : selectedBenchmarkNames[0] || availableBenchmarkNames[0] || '';
 
   return (
     <Box
@@ -80,26 +87,44 @@ function DesignTab({
               gap: 1.5
             }}
           >
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography
-                variant="caption"
-                sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.2 }}
-              >
-                Benchmarks
-              </Typography>
-              <Typography
-                variant="body2"
-                noWrap
-                title={benchmarkSummary}
-                sx={{ color: 'text.primary', fontWeight: 500 }}
-              >
-                {benchmarkSummary}
-              </Typography>
-            </Box>
+            {availableBenchmarkNames.length > 0 && onSelectBenchmark ? (
+              <FormControl size="small" sx={{ minWidth: 110, flex: 1 }} disabled={disabled}>
+                <Select
+                  value={dropdownValue}
+                  onChange={(e) => onSelectBenchmark(e.target.value)}
+                  displayEmpty
+                  aria-label="Select kernel to compile and map"
+                  sx={{ fontSize: '0.82rem', height: 34 }}
+                >
+                  {availableBenchmarkNames.map((name) => (
+                    <MenuItem key={name} value={name} sx={{ fontSize: '0.85rem' }}>
+                      {name.toUpperCase()}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            ) : (
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography
+                  variant="caption"
+                  sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.2 }}
+                >
+                  Benchmarks
+                </Typography>
+                <Typography
+                  variant="body2"
+                  noWrap
+                  title={benchmarkSummary}
+                  sx={{ color: 'text.primary', fontWeight: 500 }}
+                >
+                  {benchmarkSummary}
+                </Typography>
+              </Box>
+            )}
             <Tooltip
               title={
                 selectedBenchmarkNames.length === 0
-                  ? 'Select at least one benchmark in the top bar first'
+                  ? 'Select at least one benchmark first'
                   : 'Save architecture, compile & map, and jump to 2. Mapping'
               }
             >
@@ -132,7 +157,10 @@ DesignTab.propTypes = {
   mappingInfo: PropTypes.object,
   disabled: PropTypes.bool,
   onCompileAndMap: PropTypes.func,
-  selectedBenchmarkNames: PropTypes.arrayOf(PropTypes.string)
+  selectedBenchmarkNames: PropTypes.arrayOf(PropTypes.string),
+  availableBenchmarkNames: PropTypes.arrayOf(PropTypes.string),
+  currentBenchmark: PropTypes.string,
+  onSelectBenchmark: PropTypes.func
 };
 
 export default DesignTab;

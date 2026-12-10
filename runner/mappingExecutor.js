@@ -59,14 +59,34 @@ const VERILOG_DOCKER_TIMEOUT_MS = parseInt(process.env.VERILOG_DOCKER_TIMEOUT_MS
 
 // Precompiled benchmark configuration for direct mode (mirrors pinned dataflow/neura e2e tests)
 const DIRECT_BENCHMARK_CONFIGS = {
+  axpy: {
+    mlirFile: 'axpy.mlir',
+    dotFile: 'axpy_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
   bicg: {
     mlirFile: 'bicg.mlir',
     dotFile: 'bicg_kernel.dot',
     mapToAcceleratorOpts: 'mapping-strategy=heuristic'
   },
+  fft: {
+    mlirFile: 'fft.mlir',
+    dotFile: 'fft_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
   fir: {
     mlirFile: 'fir.mlir',
     dotFile: 'fir_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
+  gemm: {
+    mlirFile: 'gemm.mlir',
+    dotFile: 'gemm_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
+  gemv: {
+    mlirFile: 'gemv.mlir',
+    dotFile: 'gemv_kernel.dot',
     mapToAcceleratorOpts: 'mapping-strategy=heuristic'
   },
   histogram: {
@@ -77,6 +97,11 @@ const DIRECT_BENCHMARK_CONFIGS = {
   relu: {
     mlirFile: 'relu.mlir',
     dotFile: 'relu_kernel.dot',
+    mapToAcceleratorOpts: 'mapping-strategy=heuristic'
+  },
+  spmv: {
+    mlirFile: 'spmv.mlir',
+    dotFile: 'spmv_kernel.dot',
     mapToAcceleratorOpts: 'mapping-strategy=heuristic'
   }
 };

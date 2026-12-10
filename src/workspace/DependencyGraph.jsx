@@ -11,7 +11,7 @@ import { buildDependencyGraph } from './dependencyGraphUtils';
 import { getOpcodeColor, FLOW_COLORS } from './mapping-canvas/constants';
 
 // Layout constants
-const NODE_WIDTH = 70;
+const NODE_WIDTH = 86;
 const NODE_HEIGHT = 36;
 const NODE_PADDING_X = 50;
 const NODE_PADDING_Y = 20;
@@ -63,7 +63,7 @@ export default function DependencyGraph({
     const adj = new Map(nodes.map((n) => [n.id, []]));
     const inDegree = new Map(nodes.map((n) => [n.id, 0]));
     edges.forEach((edge) => {
-      if (!adj.has(edge.source) || !nodeMap.has(edge.target)) return;
+      if (edge.isLoopCarried || !adj.has(edge.source) || !nodeMap.has(edge.target)) return;
       adj.get(edge.source).push(edge.target);
       inDegree.set(edge.target, (inDegree.get(edge.target) || 0) + 1);
     });
@@ -199,6 +199,20 @@ export default function DependencyGraph({
       .attr('d', 'M0,-5L10,0L0,5')
       .attr('fill', FLOW_COLORS.RED);
 
+    // Amber arrow for loop-carried backward edges
+    defs
+      .append('marker')
+      .attr('id', 'arrow-amber')
+      .attr('viewBox', '0 -5 10 10')
+      .attr('refX', 0)
+      .attr('refY', 0)
+      .attr('markerWidth', 8)
+      .attr('markerHeight', 8)
+      .attr('orient', 'auto')
+      .append('path')
+      .attr('d', 'M0,-5L10,0L0,5')
+      .attr('fill', '#f59e0b');
+
     // Column highlight layer (behind everything else)
     g.append('g').attr('class', 'column-highlights');
 
@@ -230,8 +244,9 @@ export default function DependencyGraph({
       const targetX = edge.targetNode.x + NODE_WIDTH / 2;
       const targetY = edge.targetNode.y - ARROW_SIZE;
 
-      // Determine if edge goes forward or backward in topological order
-      const isForward = (edge.targetNode.depth ?? 0) >= (edge.sourceNode.depth ?? 0);
+      // Determine if edge goes forward or backward (loop-carried edges always arc back)
+      const isLoopCarried = Boolean(edge.isLoopCarried);
+      const isForward = !isLoopCarried && (edge.targetNode.depth ?? 0) >= (edge.sourceNode.depth ?? 0);
 
       // Create curved path (vertical flow)
       const midY = (sourceY + targetY) / 2;
@@ -241,26 +256,27 @@ export default function DependencyGraph({
         // Forward edge: gentle vertical curve
         path = `M ${sourceX} ${sourceY} C ${sourceX} ${midY}, ${targetX} ${midY}, ${targetX} ${targetY}`;
       } else {
-        // Backward edge: arc to the right
-        const arcWidth = Math.min(50, Math.abs(targetY - sourceY) * 0.3);
-        path = `M ${sourceX} ${sourceY} C ${sourceX + arcWidth} ${sourceY + 20}, ${targetX + arcWidth} ${targetY - 20}, ${targetX} ${targetY}`;
+        // Backward / loop-carried edge: arc to the right
+        const arcWidth = Math.max(45, Math.min(90, Math.abs(targetY - sourceY) * 0.35 + 30));
+        path = `M ${sourceX} ${sourceY} C ${sourceX + arcWidth} ${sourceY + 25}, ${targetX + arcWidth} ${targetY - 25}, ${targetX} ${targetY}`;
       }
 
       const isRegister = edge.type === 'register';
-      const strokeColor = isRegister ? FLOW_COLORS.BLUE : FLOW_COLORS.RED;
-      const arrowId = isRegister ? 'arrow-blue' : 'arrow-red';
+      const strokeColor = isLoopCarried ? '#f59e0b' : isRegister ? FLOW_COLORS.BLUE : FLOW_COLORS.RED;
+      const arrowId = isLoopCarried ? 'arrow-amber' : isRegister ? 'arrow-blue' : 'arrow-red';
+      const dashArray = isLoopCarried ? '6,3' : isRegister ? 'none' : '4,2';
 
       edgesGroup
         .append('path')
         .attr('d', path)
         .attr('data-source', edge.source)
         .attr('data-target', edge.target)
-        .attr('data-edge-type', isRegister ? 'register' : 'directional')
+        .attr('data-edge-type', isLoopCarried ? 'loop-carried' : isRegister ? 'register' : 'directional')
         .attr('fill', 'none')
         .attr('stroke', strokeColor)
-        .attr('stroke-width', 2)
-        .attr('stroke-dasharray', isRegister ? 'none' : '4,2')
-        .attr('opacity', 0.35)
+        .attr('stroke-width', isLoopCarried ? 2.2 : 2)
+        .attr('stroke-dasharray', dashArray)
+        .attr('opacity', isLoopCarried ? 0.65 : 0.35)
         .attr('marker-end', `url(#${arrowId})`);
     });
 
@@ -300,7 +316,8 @@ export default function DependencyGraph({
         .attr('fill', '#cbd5e1')
         .text(truncateOpcode(node.opcode));
 
-      // PE location label
+      // Timestep + PE location label
+      const timeLabel = node.timestep !== undefined ? `t=${node.timestep} ` : '';
       nodeG
         .append('text')
         .attr('class', 'node-pe')
@@ -311,7 +328,7 @@ export default function DependencyGraph({
         .attr('font-size', 8)
         .attr('font-family', '"Fira Code", monospace')
         .attr('fill', '#94a3b8')
-        .text(`(${node.pe.col},${node.pe.row})`);
+        .text(`${timeLabel}(${node.pe.col},${node.pe.row})`);
     });
 
     // Tooltip
@@ -337,7 +354,7 @@ export default function DependencyGraph({
       const node = layoutData.nodes.find((n) => n.id === nodeId);
       if (!node) return;
 
-      const tooltipContent = `${node.opcode}\nII=${node.indexPerII} PE(${node.pe.col},${node.pe.row})\nsrc: ${node.srcOperands.join(', ') || 'none'}\ndst: ${node.dstOperands.join(', ') || 'none'}`;
+      const tooltipContent = `${node.opcode}\nt=${node.timestep} (slot ${node.indexPerII}) PE(${node.pe.col},${node.pe.row})\nsrc: ${node.srcOperands.join(', ') || 'none'}\ndst: ${node.dstOperands.join(', ') || 'none'}`;
 
       tooltip
         .style('opacity', 1)

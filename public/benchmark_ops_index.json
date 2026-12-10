@@ -120,6 +120,124 @@
       "file_hashes": {
         "relu_kernel.mlir": "27fd4edc52e05006ac14a0c8627a6c64837f6ea5"
       }
+    },
+    {
+      "name": "axpy",
+      "path": "/cgra/dataflow/test/e2e/axpy",
+      "ops": [
+        "add",
+        "ctrl_mov",
+        "data_mov",
+        "gep",
+        "grant_once",
+        "grant_predicate",
+        "icmp",
+        "load",
+        "mul",
+        "not",
+        "phi",
+        "reserve",
+        "return",
+        "store"
+      ],
+      "files": [
+        "axpy_kernel.mlir"
+      ]
+    },
+    {
+      "name": "fft",
+      "path": "/cgra/dataflow/test/e2e/fft",
+      "ops": [
+        "add",
+        "cast",
+        "ctrl_mov",
+        "data_mov",
+        "gep",
+        "grant_once",
+        "grant_predicate",
+        "icmp",
+        "load",
+        "mul",
+        "not",
+        "phi",
+        "reserve",
+        "return",
+        "shl",
+        "store",
+        "sub"
+      ],
+      "files": [
+        "fft_kernel.mlir"
+      ]
+    },
+    {
+      "name": "gemm",
+      "path": "/cgra/dataflow/test/e2e/gemm",
+      "ops": [
+        "add",
+        "ctrl_mov",
+        "data_mov",
+        "gep",
+        "grant_once",
+        "grant_predicate",
+        "icmp",
+        "load",
+        "mul",
+        "not",
+        "phi",
+        "reserve",
+        "return",
+        "store"
+      ],
+      "files": [
+        "gemm_kernel.mlir"
+      ]
+    },
+    {
+      "name": "gemv",
+      "path": "/cgra/dataflow/test/e2e/gemv",
+      "ops": [
+        "add",
+        "ctrl_mov",
+        "data_mov",
+        "gep",
+        "grant_once",
+        "grant_predicate",
+        "icmp",
+        "load",
+        "mul",
+        "not",
+        "phi",
+        "reserve",
+        "return",
+        "store"
+      ],
+      "files": [
+        "gemv_kernel.mlir"
+      ]
+    },
+    {
+      "name": "spmv",
+      "path": "/cgra/dataflow/test/e2e/spmv",
+      "ops": [
+        "add",
+        "ctrl_mov",
+        "data_mov",
+        "gep",
+        "grant_once",
+        "grant_predicate",
+        "icmp",
+        "load",
+        "mul",
+        "not",
+        "phi",
+        "reserve",
+        "return",
+        "store"
+      ],
+      "files": [
+        "spmv_kernel.mlir"
+      ]
     }
   ]
 }

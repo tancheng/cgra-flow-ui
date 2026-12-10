@@ -36,7 +36,13 @@ RUN set -euo pipefail; \
     BENCH_ROOT=/cgra/dataflow/test/benchmark/CGRA-Bench/kernels; \
     OPT=/opt/bin/mlir-neura-opt; \
     \
-    mkdir -p /opt/benchmarks/bicg /opt/benchmarks/fir /opt/benchmarks/histogram /opt/benchmarks/relu; \
+    mkdir -p /opt/benchmarks/axpy /opt/benchmarks/bicg /opt/benchmarks/fft /opt/benchmarks/fir /opt/benchmarks/gemm /opt/benchmarks/gemv /opt/benchmarks/histogram /opt/benchmarks/relu /opt/benchmarks/spmv; \
+    \
+    # axpy
+    clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c++17 \
+      -o /tmp/axpy-full.ll /cgra/dataflow/test/benchmark/axpy/axpy_int.cpp; \
+    llvm-extract --rfunc=".*kernel.*" /tmp/axpy-full.ll -o /tmp/axpy-only.ll; \
+    mlir-translate --import-llvm /tmp/axpy-only.ll -o /opt/benchmarks/axpy/axpy.mlir; \
     \
     # bicg
     clang -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c11 \
@@ -45,11 +51,29 @@ RUN set -euo pipefail; \
     llvm-extract --rfunc=".*kernel.*" /tmp/bicg-full.ll -o /tmp/bicg-only.ll; \
     mlir-translate --import-llvm /tmp/bicg-only.ll -o /opt/benchmarks/bicg/bicg.mlir; \
     \
+    # fft
+    clang -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c11 \
+      -o /tmp/fft-full.ll "${BENCH_ROOT}/fft/fft_int.c"; \
+    llvm-extract --rfunc=".*kernel.*" /tmp/fft-full.ll -o /tmp/fft-only.ll; \
+    mlir-translate --import-llvm /tmp/fft-only.ll -o /opt/benchmarks/fft/fft.mlir; \
+    \
     # fir
     clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops \
       -o /tmp/fir-full.ll "${BENCH_ROOT}/fir/fir_int.cpp"; \
     llvm-extract --rfunc=".*kernel.*" /tmp/fir-full.ll -o /tmp/fir-only.ll; \
     mlir-translate --import-llvm /tmp/fir-only.ll -o /opt/benchmarks/fir/fir.mlir; \
+    \
+    # gemm
+    clang -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c11 \
+      -o /tmp/gemm-full.ll "${BENCH_ROOT}/gemm/gemm_int.c"; \
+    llvm-extract --rfunc=".*kernel.*" /tmp/gemm-full.ll -o /tmp/gemm-only.ll; \
+    mlir-translate --import-llvm /tmp/gemm-only.ll -o /opt/benchmarks/gemm/gemm.mlir; \
+    \
+    # gemv
+    clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c++17 \
+      -o /tmp/gemv-full.ll /cgra/dataflow/test/benchmark/gemv/gemv_int.cpp; \
+    llvm-extract --rfunc=".*kernel.*" /tmp/gemv-full.ll -o /tmp/gemv-only.ll; \
+    mlir-translate --import-llvm /tmp/gemv-only.ll -o /opt/benchmarks/gemv/gemv.mlir; \
     \
     # histogram
     clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops \
@@ -64,8 +88,14 @@ RUN set -euo pipefail; \
     llvm-extract --rfunc=".*kernel.*" /tmp/relu-full.ll -o /tmp/relu-only.ll; \
     mlir-translate --import-llvm /tmp/relu-only.ll -o /opt/benchmarks/relu/relu.mlir; \
     \
-    # Pre-generate dataflow DOT graphs for all 4 benchmarks
-    for b in bicg fir histogram relu; do \
+    # spmv
+    clang -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c11 \
+      -o /tmp/spmv-full.ll "${BENCH_ROOT}/spmv/spmv.c"; \
+    llvm-extract --rfunc=".*kernel.*" /tmp/spmv-full.ll -o /tmp/spmv-only.ll; \
+    mlir-translate --import-llvm /tmp/spmv-only.ll -o /opt/benchmarks/spmv/spmv.mlir; \
+    \
+    # Pre-generate dataflow DOT graphs for all 9 benchmarks
+    for b in axpy bicg fft fir gemm gemv histogram relu spmv; do \
       "${OPT}" "/opt/benchmarks/${b}/${b}.mlir" \
         --assign-accelerator \
         --lower-llvm-to-neura \

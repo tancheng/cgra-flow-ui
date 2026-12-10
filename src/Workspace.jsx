@@ -108,6 +108,7 @@ function Workspace() {
   const [model] = useState(() => Model.fromJson(mainLayout));
   const [currentBenchmark, setCurrentBenchmark] = useState(null);
   const [sverilogDone, setSverilogDone] = useState(false);
+  const [sverilogTriggerCount, setSverilogTriggerCount] = useState(0);
   const [demoMode, setDemoMode] = useState(
     () => import.meta.env.VITE_DEMO_MODE === 'true'
   );
@@ -848,6 +849,35 @@ function Workspace() {
     return handleStartMapping({ switchToMapping: true });
   }, [handleStartMapping]);
 
+  const handleDesignBenchmarkChange = useCallback((benchmarkName) => {
+    if (!benchmarkName || isLocked) return;
+    setSelectedBenchmarks((prev) => {
+      const next = {};
+      Object.keys(availableBenchmarks).forEach((name) => {
+        next[name] = name === benchmarkName;
+      });
+      // Preserve keys if availableBenchmarks wasn't populated yet
+      if (Object.keys(next).length === 0) {
+        Object.keys(prev).forEach((name) => {
+          next[name] = name === benchmarkName;
+        });
+      }
+      next[benchmarkName] = true;
+      return next;
+    });
+    setCurrentBenchmark(benchmarkName);
+    setAppState((prev) => (prev ? { ...prev, currentBenchmark: benchmarkName } : prev));
+  }, [isLocked, availableBenchmarks, setSelectedBenchmarks]);
+
+  const handleJumpToSverilog = useCallback(async () => {
+    if (isLocked) return;
+    if (hasUnsavedChanges) {
+      await handleSaveToSupabase();
+    }
+    setSverilogTriggerCount((c) => c + 1);
+    selectTabByComponent('verification');
+  }, [isLocked, hasUnsavedChanges, handleSaveToSupabase, selectTabByComponent]);
+
   // Handle AI-generated configuration application
   const handleApplyAIConfig = useCallback((config) => {
     if (!config) return;
@@ -959,6 +989,7 @@ function Workspace() {
     (node) => {
       const component = node.getComponent();
       const selectedBenchmarkNames = getSelectedBenchmarkNames();
+      const availableBenchmarkNames = Object.keys(availableBenchmarks);
 
       switch (component) {
         case 'design':
@@ -973,6 +1004,9 @@ function Workspace() {
               disabled={isLocked}
               onCompileAndMap={handleCompileAndMap}
               selectedBenchmarkNames={selectedBenchmarkNames}
+              availableBenchmarkNames={availableBenchmarkNames}
+              currentBenchmark={currentBenchmark}
+              onSelectBenchmark={handleDesignBenchmarkChange}
             />
           );
         case 'mapping':
@@ -983,6 +1017,7 @@ function Workspace() {
               instructionData={instructionData}
               isLocked={isLocked}
               onStartMapping={handleStartMapping}
+              onGenerateSverilog={handleJumpToSverilog}
               selectedBenchmarkNames={selectedBenchmarkNames}
               currentBenchmark={currentBenchmark}
             />
@@ -994,6 +1029,7 @@ function Workspace() {
               projectId={projectId}
               onSverilogSuccess={handleSverilogSuccess}
               demoMode={demoMode}
+              autoTriggerKey={sverilogTriggerCount}
             />
           );
         case 'layout':
@@ -1008,7 +1044,7 @@ function Workspace() {
           return null;
       }
     },
-    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, handleSverilogSuccess, demoMode]
+    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, handleDesignBenchmarkChange, handleJumpToSverilog, availableBenchmarks, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, sverilogTriggerCount, handleSverilogSuccess, demoMode]
   );
 
   const handleCurrentBenchmarkChange = useCallback((benchmarkName) => {
