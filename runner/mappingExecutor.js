@@ -1011,7 +1011,7 @@ import traceback
 # Add the parent of VectorCGRA to the path so 'import VectorCGRA' resolves correctly
 sys.path.insert(0, ${JSON.stringify(vectorCgraRoot)})
 
-from pymtl3.passes.backends.verilog.translation.VerilogTranslationPass import VerilogTranslationPass
+from pymtl3.passes.backends.verilog import VerilogPlaceholderPass, VerilogTranslationPass
 from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test
 from VectorCGRA.cgra.test import CgraTemplateRTL_test
 
@@ -1024,6 +1024,7 @@ def _translate_only_config(model, cmdline_opts, duts=None):
         sub = getattr(model, name, None)
         if sub is not None:
             sub.set_metadata(VerilogTranslationPass.enable, True)
+    model.apply(VerilogPlaceholderPass())
     model.apply(VerilogTranslationPass())
     return model
 
