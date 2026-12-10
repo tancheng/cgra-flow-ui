@@ -49,13 +49,26 @@ const DIRECT_BENCHMARKS_DIR =
   process.env.DIRECT_BENCHMARKS_DIR || '/opt/benchmarks';
 const DOCKER_IMAGE = process.env.DOCKER_IMAGE || 'cgra/cgra-flow:web-ui';
 const DOCKER_TIMEOUT_MS = parseInt(process.env.DOCKER_TIMEOUT_MS || '600000', 10); // 10 minutes
-const DIRECT_TIMEOUT_MS = parseInt(
-  process.env.DIRECT_TIMEOUT_MS || String(DOCKER_TIMEOUT_MS),
-  10
-);
+const DIRECT_TIMEOUT_MS = parseInt(process.env.DIRECT_TIMEOUT_MS || '120000', 10); // 2 minutes for cloud direct mode
 // Verilog generation involves PyMTL3 → Verilog translation + Verilator compilation, which can
 // take 30+ minutes for large CGRAs. Use a separate (longer) timeout.
 const VERILOG_DOCKER_TIMEOUT_MS = parseInt(process.env.VERILOG_DOCKER_TIMEOUT_MS || '3600000', 10); // 60 minutes
+
+/**
+ * Minimal environment for child processes so host secrets (e.g. SUPABASE_SERVICE_ROLE_KEY)
+ * are never exposed via /proc/self/environ to user-uploaded C/C++/MLIR or Python code.
+ */
+function sanitizedChildEnv(extra = {}) {
+  return {
+    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+    LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH || '',
+    HOME: '/tmp',
+    TMPDIR: '/tmp',
+    LANG: process.env.LANG || 'C.UTF-8',
+    PYTHONDONTWRITEBYTECODE: '1',
+    ...extra
+  };
+}
 
 // Precompiled benchmark configuration for direct mode (mirrors pinned dataflow/neura e2e tests)
 const DIRECT_BENCHMARK_CONFIGS = {
@@ -421,15 +434,22 @@ async function prepareCustomKernelMlir(customKernel, benchmarkDir, benchmark) {
 
     const compiler = ext === '.c' ? 'clang' : 'clang++';
     const stdFlag = ext === '.c' ? '-std=c11' : '-std=c++17';
+    const safeEnv = sanitizedChildEnv();
 
     try {
       await execFileAsync(
         compiler,
-        ['-S', '-emit-llvm', '-O3', '-fno-vectorize', '-fno-unroll-loops', stdFlag, '-o', fullLlPath, srcPath],
-        { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+        ['-S', '-emit-llvm', '-O3', '-fno-vectorize', '-fno-unroll-loops', '-fno-caret-diagnostics', stdFlag, '-o', fullLlPath, srcPath],
+        { cwd: absBenchmarkDir, env: safeEnv, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
       );
     } catch (err) {
-      const detail = (err.stderr || err.message || '').trim().slice(-600);
+      // Only return diagnostic lines from the uploaded file itself (never leak contents of other files via macro #include)
+      const safeLines = (err.stderr || '')
+        .split('\n')
+        .filter((line) => line.includes(`custom_input${ext}:`) && /\b(?:error|fatal error):/i.test(line))
+        .slice(0, 6)
+        .join(' | ');
+      const detail = safeLines || 'Compilation failed (check C/C++ syntax and allowed headers).';
       throw new Error(`${compiler} failed to compile ${filename}: ${detail}`);
     }
 
@@ -437,12 +457,11 @@ async function prepareCustomKernelMlir(customKernel, benchmarkDir, benchmark) {
       await execFileAsync(
         'llvm-extract',
         ['--rfunc=.*kernel.*', fullLlPath, '-o', onlyLlPath],
-        { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+        { cwd: absBenchmarkDir, env: safeEnv, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
       );
-    } catch (err) {
-      const detail = (err.stderr || err.message || '').trim().slice(-400);
+    } catch {
       throw new Error(
-        `llvm-extract failed for ${filename} — ensure your target function name contains "kernel" (e.g., void kernel_foo(...)). Details: ${detail}`
+        `llvm-extract failed for ${filename} — ensure your target function name contains "kernel" (e.g., void kernel_foo(...)).`
       );
     }
 
@@ -450,11 +469,10 @@ async function prepareCustomKernelMlir(customKernel, benchmarkDir, benchmark) {
       await execFileAsync(
         'mlir-translate',
         ['--import-llvm', onlyLlPath, '-o', inputMlirPath],
-        { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+        { cwd: absBenchmarkDir, env: safeEnv, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
       );
-    } catch (err) {
-      const detail = (err.stderr || err.message || '').trim().slice(-400);
-      throw new Error(`mlir-translate failed for ${filename}: ${detail}`);
+    } catch {
+      throw new Error(`mlir-translate failed to convert ${filename} LLVM IR to MLIR.`);
     }
   }
 
@@ -475,7 +493,7 @@ async function prepareCustomKernelMlir(customKernel, benchmarkDir, benchmark) {
         '--fold-constant',
         '--view-op-graph'
       ],
-      { cwd: absBenchmarkDir, timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
+      { cwd: absBenchmarkDir, env: sanitizedChildEnv(), timeout: CUSTOM_COMPILE_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
     );
     const combined = `${stdout}\n${stderr}`;
     const dotMatch = combined.match(/digraph G \{[\s\S]*?\n\}/);
@@ -560,6 +578,7 @@ async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath, cu
   try {
     const { stdout, stderr } = await execFileAsync(MLIR_NEURA_OPT_PATH, args, {
       cwd: absoluteBenchmarkDir,
+      env: sanitizedChildEnv(),
       timeout: DIRECT_TIMEOUT_MS,
       maxBuffer: 10 * 1024 * 1024
     });
@@ -609,7 +628,10 @@ async function processBenchmarkDirect(jobDir, jobId, benchmark, archYamlPath, cu
     }
 
     if (error.killed && error.signal === 'SIGTERM') {
-      throw new Error(`Benchmark timed out after ${DIRECT_TIMEOUT_MS}ms`);
+      throw new Error(`Mapping timed out after ${Math.round(DIRECT_TIMEOUT_MS / 1000)}s for ${benchmark}`);
+    }
+    if (error.signal === 'SIGKILL' || error.code === 137) {
+      throw new Error(`Mapping ran out of memory on the 512MB cloud runner for ${benchmark} — try a smaller CGRA or kernel.`);
     }
 
     const rawStderr = (error.stderr || '').trim();
@@ -1258,6 +1280,7 @@ if __name__ == '__main__':
       console.log(`  Running VectorCGRA SVerilog translation directly (${vectorCgraPython})...`);
       const result = await execFileAsync(vectorCgraPython, [absolutePythonWrapper], {
         cwd: absoluteVerilogDir,
+        env: sanitizedChildEnv(),
         timeout: VERILOG_DOCKER_TIMEOUT_MS,
         maxBuffer: 50 * 1024 * 1024
       });
