@@ -228,20 +228,24 @@ RUN set -e; \
       fs.writeFileSync('/tmp/smoke/vectorcgra_2x2.yaml', yamlStr, 'utf8'); \
     " && \
     mkdir -p /tmp/smoke/verilog && cd /tmp/smoke/verilog && \
-    /cgra/venv/bin/python3 -c " \
-      import sys; sys.path.insert(0, '/cgra'); \
-      from pymtl3.passes.backends.verilog.translation.VerilogTranslationPass import VerilogTranslationPass; \
-      from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test; \
-      from VectorCGRA.cgra.test import CgraTemplateRTL_test; \
-      def _t(m, opts, duts=None): \
-          for n in (duts or ['dut']): getattr(m, n).set_metadata(VerilogTranslationPass.enable, True); \
-          m.apply(VerilogTranslationPass()); return m; \
-      MeshMultiCgraTemplateRTL_test.config_model_with_cmdline_opts = _t; \
-      MeshMultiCgraTemplateRTL_test.run_sim = lambda *a, **k: None; \
-      CgraTemplateRTL_test.config_model_with_cmdline_opts = _t; \
-      CgraTemplateRTL_test.run_sim = lambda *a, **k: None; \
-      MeshMultiCgraTemplateRTL_test.test_simplified_multi_cgra({'test_verilog': '', 'test_yosys_verilog': '', 'dump_textwave': False, 'dump_vcd': False, 'dump_vtb': False, 'max_cycles': None}, '/tmp/smoke/vectorcgra_2x2.yaml'); \
-    " && \
+    printf '%s\n' \
+      "import sys" \
+      "sys.path.insert(0, '/cgra')" \
+      "from pymtl3.passes.backends.verilog.translation.VerilogTranslationPass import VerilogTranslationPass" \
+      "from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test" \
+      "from VectorCGRA.cgra.test import CgraTemplateRTL_test" \
+      "def _t(m, opts, duts=None):" \
+      "    for n in (duts or ['dut']):" \
+      "        getattr(m, n).set_metadata(VerilogTranslationPass.enable, True)" \
+      "    m.apply(VerilogTranslationPass())" \
+      "    return m" \
+      "MeshMultiCgraTemplateRTL_test.config_model_with_cmdline_opts = _t" \
+      "MeshMultiCgraTemplateRTL_test.run_sim = lambda *a, **k: None" \
+      "CgraTemplateRTL_test.config_model_with_cmdline_opts = _t" \
+      "CgraTemplateRTL_test.run_sim = lambda *a, **k: None" \
+      "MeshMultiCgraTemplateRTL_test.test_simplified_multi_cgra({'test_verilog': '', 'test_yosys_verilog': '', 'dump_textwave': False, 'dump_vcd': False, 'dump_vtb': False, 'max_cycles': None}, '/tmp/smoke/vectorcgra_2x2.yaml')" \
+      > /tmp/smoke/smoke_verilog.py && \
+    /cgra/venv/bin/python3 /tmp/smoke/smoke_verilog.py && \
     ls -lh /tmp/smoke/verilog/*.v && \
     rm -rf /tmp/smoke /opt/benchmarks/default_architecture.yaml
 
