@@ -12,7 +12,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN set -euo pipefail; \
     cd /cgra/dataflow; \
     git fetch origin; \
-    git checkout e047b27; \
+    git checkout -f e047b27; \
     git submodule update --init --recursive; \
     sed -i '/add_subdirectory(python)/d' CMakeLists.txt; \
     rm -rf /cgra/dataflow/build && mkdir -p /cgra/dataflow/build; \
@@ -80,6 +80,11 @@ RUN set -euo pipefail; \
     done; \
     cp /cgra/dataflow/test/arch_spec/architecture.yaml /opt/benchmarks/default_architecture.yaml; \
     rm -f /tmp/*.ll; \
+    # Stage Python venv + VectorCGRA (without .git/caches) for low-memory direct SVerilog translation
+    cp -a /cgra/venv /opt/venv; \
+    find /opt/venv -type d -name "__pycache__" -prune -exec rm -rf {} +; \
+    mkdir -p /opt/VectorCGRA; \
+    tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
     ls -lh /opt/benchmarks/*/*
 
 # ============================================
@@ -97,13 +102,14 @@ RUN npm ci --omit=dev
 FROM ubuntu:24.04 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/tancheng/cgra-flow-ui" \
-      org.opencontainers.image.description="Slim CGRA Flow mapping runner for cloud deployment"
+      org.opencontainers.image.description="Slim CGRA Flow mapping & SVerilog runner for cloud deployment"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     graphviz \
+    python3.12 \
     libstdc++6 \
     libzstd1 \
     zlib1g \
@@ -116,10 +122,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy Node 22 runtime binary
 COPY --from=node-deps /usr/local/bin/node /usr/local/bin/node
 
-# Copy stripped mlir-neura-opt, any private shared libs, and precompiled benchmarks
+# Copy stripped mlir-neura-opt, private shared libs, precompiled benchmarks, and VectorCGRA Python env
 COPY --from=extractor /opt/bin/mlir-neura-opt /usr/local/bin/mlir-neura-opt
 COPY --from=extractor /opt/lib/ /opt/lib/
 COPY --from=extractor /opt/benchmarks/ /opt/benchmarks/
+COPY --from=extractor /opt/venv /cgra/venv
+COPY --from=extractor /opt/VectorCGRA /cgra/VectorCGRA
 
 ENV LD_LIBRARY_PATH=/opt/lib \
     PORT=7860 \
@@ -127,6 +135,9 @@ ENV LD_LIBRARY_PATH=/opt/lib \
     RUNNER_EXECUTION_MODE=direct \
     MLIR_NEURA_OPT_PATH=/usr/local/bin/mlir-neura-opt \
     DIRECT_BENCHMARKS_DIR=/opt/benchmarks \
+    VECTORCGRA_ROOT=/cgra \
+    VECTORCGRA_PYTHON_PATH=/cgra/venv/bin/python3 \
+    PYTHONDONTWRITEBYTECODE=1 \
     JOBS_DIR=/tmp/cgra-jobs
 
 WORKDIR /app
@@ -137,10 +148,11 @@ COPY src/shared/ /app/src/shared/
 COPY runner/ /app/runner/
 COPY --from=node-deps /app/runner/node_modules /app/runner/node_modules
 
-# Build-time verification: Node, Graphviz, ESM converter tests, default FIR mapping, and disabled-tile mapping
+# Build-time verification: Node, Graphviz, converter tests, FIR + disabled-tile mapping, and translation-only SVerilog
 RUN set -e; \
     node --version; \
     dot -V; \
+    /cgra/venv/bin/python3 --version; \
     cd /app/runner && node --test 'converter/*.test.js'; \
     mkdir -p /tmp/smoke && cd /tmp/smoke && \
     /usr/local/bin/mlir-neura-opt /opt/benchmarks/fir/fir.mlir \
@@ -203,6 +215,33 @@ RUN set -e; \
       } \
       console.log('OK: Disabled tile (1,1) respected across ' + cores.length + ' mapped cores'); \
     " && \
+    node --input-type=module -e " \
+      import fs from 'fs'; \
+      import { convertArchitectureToVectorCGRAYaml } from '/app/runner/converter/vectorCgraConverter.js'; \
+      const yamlStr = convertArchitectureToVectorCGRAYaml({ \
+        architecture: { \
+          multiCgraRows: 2, multiCgraColumns: 2, \
+          CGRAs: [{ x: 0, y: 0, perCgraRows: 2, perCgraColumns: 2, sramBanks: 2 }] \
+        } \
+      }); \
+      fs.writeFileSync('/tmp/smoke/vectorcgra_2x2.yaml', yamlStr, 'utf8'); \
+    " && \
+    mkdir -p /tmp/smoke/verilog && cd /tmp/smoke/verilog && \
+    /cgra/venv/bin/python3 -c " \
+      import sys; sys.path.insert(0, '/cgra'); \
+      from pymtl3.passes.backends.verilog.translation.VerilogTranslationPass import VerilogTranslationPass; \
+      from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test; \
+      from VectorCGRA.cgra.test import CgraTemplateRTL_test; \
+      def _t(m, opts, duts=None): \
+          for n in (duts or ['dut']): getattr(m, n).set_metadata(VerilogTranslationPass.enable, True); \
+          m.apply(VerilogTranslationPass()); return m; \
+      MeshMultiCgraTemplateRTL_test.config_model_with_cmdline_opts = _t; \
+      MeshMultiCgraTemplateRTL_test.run_sim = lambda *a, **k: None; \
+      CgraTemplateRTL_test.config_model_with_cmdline_opts = _t; \
+      CgraTemplateRTL_test.run_sim = lambda *a, **k: None; \
+      MeshMultiCgraTemplateRTL_test.test_simplified_multi_cgra({'test_verilog': '', 'test_yosys_verilog': '', 'dump_textwave': False, 'dump_vcd': False, 'dump_vtb': False, 'max_cycles': None}, '/tmp/smoke/vectorcgra_2x2.yaml'); \
+    " && \
+    ls -lh /tmp/smoke/verilog/*.v && \
     rm -rf /tmp/smoke /opt/benchmarks/default_architecture.yaml
 
 # Run as non-root UID 1000 (existing 'ubuntu' user in ubuntu:24.04)
