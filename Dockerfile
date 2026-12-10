@@ -10,6 +10,20 @@ FROM cgra/cgra-flow:web-ui AS extractor
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN set -euo pipefail; \
+    cd /cgra/dataflow; \
+    git fetch origin; \
+    git checkout e047b27; \
+    git submodule update --init --recursive; \
+    sed -i '/add_subdirectory(python)/d' CMakeLists.txt; \
+    rm -rf /cgra/dataflow/build && mkdir -p /cgra/dataflow/build; \
+    cd /cgra/dataflow/build; \
+    cmake -G Ninja .. \
+      -DLLVM_DIR=/cgra/llvm-project/build/lib/cmake/llvm \
+      -DMLIR_DIR=/cgra/llvm-project/build/lib/cmake/mlir \
+      -DMLIR_SOURCE_DIR=/cgra/llvm-project/mlir \
+      -DMLIR_BINARY_DIR=/cgra/llvm-project/build \
+      -DCMAKE_CXX_FLAGS="-std=c++17"; \
+    ninja mlir-neura-opt; \
     mkdir -p /opt/bin /opt/lib /opt/benchmarks; \
     cp /cgra/dataflow/build/tools/mlir-neura-opt/mlir-neura-opt /opt/bin/mlir-neura-opt; \
     strip --strip-unneeded /opt/bin/mlir-neura-opt; \
@@ -54,8 +68,9 @@ RUN set -euo pipefail; \
       "${OPT}" "/opt/benchmarks/${b}/${b}.mlir" \
         --assign-accelerator \
         --lower-llvm-to-neura \
-        --promote-func-arg-to-const \
+        --promote-input-arg-to-const \
         --fold-constant \
+        --canonicalize-return \
         --canonicalize-live-in \
         --leverage-predicated-value \
         --transform-ctrl-to-data-flow \
@@ -122,7 +137,7 @@ COPY src/shared/ /app/src/shared/
 COPY runner/ /app/runner/
 COPY --from=node-deps /app/runner/node_modules /app/runner/node_modules
 
-# Build-time verification: Node, Graphviz, ESM converter tests, and direct fir mapping
+# Build-time verification: Node, Graphviz, ESM converter tests, default FIR mapping, and disabled-tile mapping
 RUN set -e; \
     node --version; \
     dot -V; \
@@ -131,8 +146,9 @@ RUN set -e; \
     /usr/local/bin/mlir-neura-opt /opt/benchmarks/fir/fir.mlir \
       --assign-accelerator \
       --lower-llvm-to-neura \
-      --promote-func-arg-to-const \
+      --promote-input-arg-to-const \
       --fold-constant \
+      --canonicalize-return \
       --canonicalize-live-in \
       --leverage-predicated-value \
       --transform-ctrl-to-data-flow \
@@ -142,6 +158,51 @@ RUN set -e; \
       --architecture-spec=/opt/benchmarks/default_architecture.yaml \
       --generate-code -o /tmp/smoke/fir_mapping.mlir && \
     test -s /tmp/smoke/tmp-generated-instructions.yaml && \
+    node --input-type=module -e " \
+      import fs from 'fs'; \
+      import { convertJsonToYamlString } from '/app/runner/converter/converter.js'; \
+      import { DEFAULT_FUNCTION_UNITS } from '/app/src/shared/functionalUnitMapping.js'; \
+      const pes = []; \
+      for (let y = 0; y < 4; y++) { \
+        for (let x = 0; x < 4; x++) { \
+          pes.push({ x, y, disabled: x === 1 && y === 1, tileFunctionalUnits: { ...DEFAULT_FUNCTION_UNITS } }); \
+        } \
+      } \
+      const yamlStr = convertJsonToYamlString({ \
+        architecture: { \
+          name: 'SmokeDisabledTile', interTopology: 'Mesh', multiCgraRows: 1, multiCgraColumns: 1, dataBitwidth: 32, \
+          CGRAs: [{ x: 0, y: 0, intraTopology: 'Mesh', perCgraRows: 4, perCgraColumns: 4, configMemoryEntries: 20, PEs: pes }] \
+        } \
+      }); \
+      fs.writeFileSync('/tmp/smoke/disabled_tile_arch.yaml', yamlStr, 'utf8'); \
+    " && \
+    rm -f /tmp/smoke/tmp-generated-instructions.yaml && \
+    /usr/local/bin/mlir-neura-opt /opt/benchmarks/fir/fir.mlir \
+      --assign-accelerator \
+      --lower-llvm-to-neura \
+      --promote-input-arg-to-const \
+      --fold-constant \
+      --canonicalize-return \
+      --canonicalize-live-in \
+      --leverage-predicated-value \
+      --transform-ctrl-to-data-flow \
+      --fold-constant \
+      --insert-data-mov \
+      --map-to-accelerator=mapping-strategy=heuristic \
+      --architecture-spec=/tmp/smoke/disabled_tile_arch.yaml \
+      --generate-code -o /tmp/smoke/fir_disabled_mapping.mlir && \
+    test -s /tmp/smoke/tmp-generated-instructions.yaml && \
+    node --input-type=module -e " \
+      import fs from 'fs'; \
+      import yaml from '/app/runner/node_modules/js-yaml/dist/js-yaml.mjs'; \
+      const doc = yaml.load(fs.readFileSync('/tmp/smoke/tmp-generated-instructions.yaml', 'utf8')); \
+      const cores = doc?.array_config?.cores || []; \
+      if (cores.some(c => c.column === 1 && c.row === 1)) { \
+        console.error('ERROR: Disabled tile (1,1) was used in mapping!'); \
+        process.exit(1); \
+      } \
+      console.log('OK: Disabled tile (1,1) respected across ' + cores.length + ' mapped cores'); \
+    " && \
     rm -rf /tmp/smoke /opt/benchmarks/default_architecture.yaml
 
 # Run as non-root UID 1000 (existing 'ubuntu' user in ubuntu:24.04)
