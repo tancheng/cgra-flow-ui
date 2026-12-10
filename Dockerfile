@@ -14,7 +14,7 @@ RUN set -euo pipefail; \
     git fetch origin; \
     git checkout -f e047b27; \
     git submodule update --init --recursive; \
-    sed -i '/add_subdirectory(python)/d; /NeuraPythonModules/d' CMakeLists.txt; \
+    sed -i '/include(MLIRDetectPythonEnv)/,/endif()/d; /add_subdirectory(python)/d; /NeuraPythonModules/d' CMakeLists.txt; \
     rm -rf /cgra/dataflow/build && mkdir -p /cgra/dataflow/build; \
     cd /cgra/dataflow/build; \
     export LLVM_BUILD_DIR=/cgra/llvm-project/build; \
