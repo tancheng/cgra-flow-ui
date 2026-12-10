@@ -231,12 +231,13 @@ RUN set -e; \
     printf '%s\n' \
       "import sys" \
       "sys.path.insert(0, '/cgra')" \
-      "from pymtl3.passes.backends.verilog.translation.VerilogTranslationPass import VerilogTranslationPass" \
+      "from pymtl3.passes.backends.verilog import VerilogPlaceholderPass, VerilogTranslationPass" \
       "from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test" \
       "from VectorCGRA.cgra.test import CgraTemplateRTL_test" \
       "def _t(m, opts, duts=None):" \
       "    for n in (duts or ['dut']):" \
       "        getattr(m, n).set_metadata(VerilogTranslationPass.enable, True)" \
+      "    m.apply(VerilogPlaceholderPass())" \
       "    m.apply(VerilogTranslationPass())" \
       "    return m" \
       "MeshMultiCgraTemplateRTL_test.config_model_with_cmdline_opts = _t" \
