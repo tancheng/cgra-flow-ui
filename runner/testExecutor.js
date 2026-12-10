@@ -180,7 +180,11 @@ async function runTestCaseDirect(caseEntry) {
       {
         cwd: workDir,
         env: {
-          ...process.env,
+          PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+          LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH || '',
+          HOME: '/tmp',
+          TMPDIR: '/tmp',
+          LANG: process.env.LANG || 'C.UTF-8',
           PYTHONPATH: `${VECTORCGRA_ROOT}:${vectorCgraDir}`,
           PYTHONDONTWRITEBYTECODE: '1',
         },

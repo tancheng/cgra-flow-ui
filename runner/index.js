@@ -90,6 +90,38 @@ healthServer.listen(PORT, '0.0.0.0', () => {
 })
 
 /**
+ * Mark orphaned 'running' jobs left behind by a previous crashed/redeployed runner as failed
+ * so users are never permanently stuck in 'running' state.
+ */
+async function recoverStaleRunningJobs() {
+  if (RUNNER_EXECUTION_MODE !== 'direct') return
+  try {
+    let query = supabase
+      .from('jobs')
+      .select('id, type')
+      .eq('status', 'running')
+    if (RUNNER_PROJECT_ID) {
+      query = query.eq('project_id', RUNNER_PROJECT_ID)
+    }
+    const { data: staleJobs, error } = await query
+    if (error) {
+      console.warn(`Warning: failed to check stale running jobs: ${error.message}`)
+      return
+    }
+    for (const stale of staleJobs || []) {
+      console.log(`Recovering orphaned running job ${stale.id} (${stale.type}) from previous runner instance`)
+      await failJob(
+        supabase,
+        stale.id,
+        'Cloud runner restarted while this job was in progress — please run it again.'
+      )
+    }
+  } catch (err) {
+    console.warn(`Warning: stale job recovery error: ${err.message}`)
+  }
+}
+
+/**
  * Main polling loop
  */
 async function runLoop() {
@@ -99,6 +131,7 @@ async function runLoop() {
   if (RUNNER_PROJECT_ID) {
     console.log(`Project scope: ${RUNNER_PROJECT_ID}`)
   }
+  await recoverStaleRunningJobs()
   console.log('Waiting for jobs...\n')
 
   while (isRunning) {
