@@ -24,15 +24,15 @@ function DesignTab({
   onClearCustomKernel
 }) {
   const fileInputRef = useRef(null);
-  const canCompile = !disabled && (Boolean(customKernel) || selectedBenchmarkNames.length > 0) && Boolean(onCompileAndMap);
-  const benchmarkSummary =
-    customKernel
-      ? customKernel.filename
-      : selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : 'None selected';
   const dropdownValue =
     currentBenchmark && availableBenchmarkNames.includes(currentBenchmark)
       ? currentBenchmark
-      : selectedBenchmarkNames[0] || availableBenchmarkNames[0] || '';
+      : selectedBenchmarkNames[0] || availableBenchmarkNames[0] || 'fir';
+  const canCompile = !disabled && Boolean(customKernel || selectedBenchmarkNames.length > 0 || dropdownValue) && Boolean(onCompileAndMap);
+  const benchmarkSummary =
+    customKernel
+      ? customKernel.filename
+      : selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : dropdownValue;
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];

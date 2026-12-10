@@ -109,6 +109,7 @@ function Workspace() {
   const [currentBenchmark, setCurrentBenchmark] = useState(null);
   const [sverilogDone, setSverilogDone] = useState(false);
   const [sverilogTriggerCount, setSverilogTriggerCount] = useState(0);
+  const [testsTriggerCount, setTestsTriggerCount] = useState(0);
   const [customKernel, setCustomKernel] = useState(null);
   const [demoMode, setDemoMode] = useState(
     () => import.meta.env.VITE_DEMO_MODE === 'true'
@@ -785,9 +786,14 @@ function Workspace() {
   const handleStartMapping = useCallback(async ({ switchToMapping = false } = {}) => {
     if (!projectId || isLocked || !appState) return false;
 
-    // Collect selected benchmarks (or uploaded custom kernel)
+    // Collect selected benchmarks (or uploaded custom kernel; default to currentBenchmark/fir)
     const isCustom = Boolean(customKernel);
-    const benchmarks = isCustom ? [customKernel.name] : getSelectedBenchmarkNames();
+    const selected = getSelectedBenchmarkNames();
+    const benchmarks = isCustom
+      ? [customKernel.name]
+      : selected.length > 0
+        ? selected
+        : [currentBenchmark || 'fir'];
 
     if (benchmarks.length === 0) {
       showError('Please select at least one benchmark or upload a custom kernel');
@@ -875,6 +881,8 @@ function Workspace() {
 
     if (isCustom) {
       setCurrentBenchmark(customKernel.name);
+    } else if (!currentBenchmark || !benchmarks.includes(currentBenchmark)) {
+      setCurrentBenchmark(benchmarks[0]);
     }
 
     // Optimistically update the lock state immediately
@@ -887,7 +895,7 @@ function Workspace() {
       selectTabByComponent('mapping');
     }
     return true;
-  }, [projectId, isLocked, appState, customKernel, getSelectedBenchmarkNames, showError, showSuccess, benchmarkIndex, showConfirm, selectTabByComponent]);
+  }, [projectId, isLocked, appState, customKernel, currentBenchmark, getSelectedBenchmarkNames, showError, showSuccess, benchmarkIndex, showConfirm, selectTabByComponent]);
 
   const handleCompileAndMap = useCallback(() => {
     return handleStartMapping({ switchToMapping: true });
@@ -920,6 +928,15 @@ function Workspace() {
       await handleSaveToSupabase();
     }
     setSverilogTriggerCount((c) => c + 1);
+    selectTabByComponent('verification');
+  }, [isLocked, hasUnsavedChanges, handleSaveToSupabase, selectTabByComponent]);
+
+  const handleJumpToTests = useCallback(async () => {
+    if (isLocked) return;
+    if (hasUnsavedChanges) {
+      await handleSaveToSupabase();
+    }
+    setTestsTriggerCount((c) => c + 1);
     selectTabByComponent('verification');
   }, [isLocked, hasUnsavedChanges, handleSaveToSupabase, selectTabByComponent]);
 
@@ -1030,6 +1047,14 @@ function Workspace() {
     summary: latestMappingJob?.info ? JSON.stringify(latestMappingJob.info, null, 2) : null
   }), [latestMappingJob]);
 
+  const handleCurrentBenchmarkChange = useCallback((benchmarkName) => {
+    setCurrentBenchmark(benchmarkName);
+    setAppState((prev) => {
+      if (!prev) return prev;
+      return { ...prev, currentBenchmark: benchmarkName };
+    });
+  }, []);
+
   const factory = useCallback(
     (node) => {
       const component = node.getComponent();
@@ -1066,8 +1091,10 @@ function Workspace() {
               isLocked={isLocked}
               onStartMapping={handleStartMapping}
               onGenerateSverilog={handleJumpToSverilog}
+              onRunTests={handleJumpToTests}
               selectedBenchmarkNames={selectedBenchmarkNames}
               currentBenchmark={currentBenchmark}
+              onSelectBenchmark={handleCurrentBenchmarkChange}
               customKernel={customKernel}
               onUploadCustomKernel={handleUploadCustomKernel}
               onClearCustomKernel={handleClearCustomKernel}
@@ -1081,6 +1108,7 @@ function Workspace() {
               onSverilogSuccess={handleSverilogSuccess}
               demoMode={demoMode}
               autoTriggerKey={sverilogTriggerCount}
+              testsAutoTriggerKey={testsTriggerCount}
             />
           );
         case 'layout':
@@ -1095,17 +1123,8 @@ function Workspace() {
           return null;
       }
     },
-    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, handleDesignBenchmarkChange, handleJumpToSverilog, handleUploadCustomKernel, handleClearCustomKernel, customKernel, availableBenchmarks, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, sverilogTriggerCount, handleSverilogSuccess, demoMode]
+    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, handleDesignBenchmarkChange, handleJumpToSverilog, handleJumpToTests, handleCurrentBenchmarkChange, handleUploadCustomKernel, handleClearCustomKernel, customKernel, availableBenchmarks, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, sverilogTriggerCount, testsTriggerCount, handleSverilogSuccess, demoMode]
   );
-
-  const handleCurrentBenchmarkChange = useCallback((benchmarkName) => {
-    setCurrentBenchmark(benchmarkName);
-    // Save current benchmark in app state
-    setAppState((prev) => {
-      if (!prev) return prev;
-      return { ...prev, currentBenchmark: benchmarkName };
-    });
-  }, []);
 
   // Show loading state
   if (loading) {
