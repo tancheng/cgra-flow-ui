@@ -21,14 +21,15 @@ import CloseIcon from '@mui/icons-material/Close';
 
 // Benchmark descriptions for display
 const BENCHMARK_DESCRIPTIONS = {
+  axpy: 'AXPY (y = a*x + y) - Vector scaling and accumulation kernel.',
   bicg: 'Biconjugate Gradient - An iterative method for solving linear systems with sparse matrices.',
+  fft: 'Fast Fourier Transform - Core DSP spectral transform kernel.',
   fir: 'Finite Impulse Response filter - A common DSP operation that computes weighted sums of input samples.',
+  gemm: 'General Matrix Multiplication - Fundamental dense linear algebra kernel.',
+  gemv: 'General Matrix-Vector Multiplication - Core linear algebra and ML inference kernel.',
   histogram: 'Image processing operation that computes frequency distribution of pixel intensities.',
   relu: 'Rectified Linear Unit activation function - A fundamental operation in neural networks.',
-  gemm: 'General Matrix Multiplication - Fundamental linear algebra operation.',
-  conv2d: 'Two-dimensional convolution - Core operation in convolutional neural networks.',
-  pooling: 'Pooling operation - Downsampling technique used in neural networks.',
-  softmax: 'Softmax activation - Converts logits to probability distribution.'
+  spmv: 'Sparse Matrix-Vector Multiplication - Indirect-indexed sparse linear algebra kernel.'
 };
 
 function BenchmarkSelector({

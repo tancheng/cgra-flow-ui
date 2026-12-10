@@ -16,11 +16,12 @@ import {
 
 // status: 'idle' | 'pending' | 'running' | 'done' | 'error'
 
-function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = false }) {
+function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = false, autoTriggerKey = 0 }) {
   const [status, setStatus] = useState('idle');
   const [sverilogText, setSverilogText] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const unsubscribeRef = useRef(null);
+  const lastAutoTriggerRef = useRef(0);
 
   // Clean up subscription on unmount
   useEffect(() => {
@@ -30,7 +31,7 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
   }, []);
 
   const handleGenerate = useCallback(async () => {
-    if (demoMode || !architecture || !projectId) return;
+    if (!architecture || !projectId) return;
 
     // Cancel any previous subscription before starting a new job
     unsubscribeRef.current?.();
@@ -87,14 +88,21 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [architecture, projectId, demoMode, onSverilogSuccess]);
+  }, [architecture, projectId, onSverilogSuccess]);
+
+  useEffect(() => {
+    if (autoTriggerKey > 0 && autoTriggerKey !== lastAutoTriggerRef.current && architecture && projectId) {
+      lastAutoTriggerRef.current = autoTriggerKey;
+      handleGenerate();
+    }
+  }, [autoTriggerKey, architecture, projectId, handleGenerate]);
 
   const isInFlight = status === 'pending' || status === 'running';
-  const canGenerate = !demoMode && !!architecture && !!projectId && !isInFlight;
-  const tooltipTitle = demoMode
-    ? 'SVerilog generation is only available with a local Docker runner'
-    : !architecture
-      ? 'No architecture loaded'
+  const canGenerate = !!architecture && !!projectId && !isInFlight;
+  const tooltipTitle = !architecture
+    ? 'No architecture loaded'
+    : demoMode
+      ? 'Runs low-memory PyMTL3 SVerilog translation on the cloud runner (recommended: 2x2 CGRA)'
       : '';
 
   return (
@@ -168,6 +176,7 @@ SverilogPanel.propTypes = {
   projectId: PropTypes.string,
   onSverilogSuccess: PropTypes.func,
   demoMode: PropTypes.bool,
+  autoTriggerKey: PropTypes.number,
 };
 
 export default SverilogPanel;

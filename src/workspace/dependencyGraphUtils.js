@@ -66,23 +66,24 @@ function getOppositeDirection(direction) {
  */
 export function buildDependencyEdges(nodes, instructionData) {
   const edges = [];
-
-  // Create lookup maps for efficient searching
-  const nodesByPeAndTimestep = new Map();
-  const registerWriteMap = new Map(); // PE+register -> latest writer node
-
-  nodes.forEach((node) => {
-    const key = `${node.pe.col},${node.pe.row},${node.timestep}`;
-    if (!nodesByPeAndTimestep.has(key)) {
-      nodesByPeAndTimestep.set(key, []);
-    }
-    nodesByPeAndTimestep.get(key).push(node);
-  });
+  const compiledII = Number(instructionData?.array_config?.compiled_ii) || 0;
 
   // Sort nodes by timestep for temporal ordering
   const sortedNodes = [...nodes].sort((a, b) => a.timestep - b.timestep);
 
-  // First pass: track register writes and build register dependencies
+  // Pre-collect final register writers per (PE, reg) for loop-carried wrap-around reads
+  const finalRegisterWriteMap = new Map();
+  sortedNodes.forEach((node) => {
+    const peKey = `${node.pe.col},${node.pe.row}`;
+    node.dstOperands.forEach((operand) => {
+      if (isRegisterOperand(operand)) {
+        finalRegisterWriteMap.set(`${peKey},${operand}`, node);
+      }
+    });
+  });
+
+  // First pass: track register writes and build forward + loop-carried register dependencies
+  const registerWriteMap = new Map(); // PE+register -> latest writer node so far
   sortedNodes.forEach((node) => {
     const peKey = `${node.pe.col},${node.pe.row}`;
 
@@ -96,8 +97,21 @@ export function buildDependencyEdges(nodes, instructionData) {
             source: writer.id,
             target: node.id,
             type: 'register',
-            operand
+            operand,
+            isLoopCarried: false
           });
+        } else {
+          // No earlier writer in this iteration -> loop-carried backward edge from end of previous iteration
+          const wrapWriter = finalRegisterWriteMap.get(regKey);
+          if (wrapWriter && wrapWriter.id !== node.id) {
+            edges.push({
+              source: wrapWriter.id,
+              target: node.id,
+              type: 'register',
+              operand,
+              isLoopCarried: true
+            });
+          }
         }
       }
     });
@@ -111,47 +125,80 @@ export function buildDependencyEdges(nodes, instructionData) {
     });
   });
 
-  // Second pass: build directional dependencies
-  // Look for operations that read from a direction and find the neighbor PE that wrote to opposite direction
+  // Second pass: build directional dependencies (same-iteration and modulo-II loop-carried)
   const directionalWriteMap = new Map(); // "col,row,direction,timestep" -> node
+  const directionalSlotWriteMap = new Map(); // "col,row,direction,indexPerII" -> node[]
 
-  // First, collect all directional writes
   sortedNodes.forEach((node) => {
     node.dstOperands.forEach((operand) => {
       if (isDirectionOperand(operand)) {
         const key = `${node.pe.col},${node.pe.row},${operand},${node.timestep}`;
         directionalWriteMap.set(key, node);
+
+        const slotKey = `${node.pe.col},${node.pe.row},${operand},${node.indexPerII}`;
+        if (!directionalSlotWriteMap.has(slotKey)) {
+          directionalSlotWriteMap.set(slotKey, []);
+        }
+        directionalSlotWriteMap.get(slotKey).push(node);
       }
     });
   });
 
-  // Then, find matching directional reads
+  // Find matching directional reads
   sortedNodes.forEach((node) => {
     node.srcOperands.forEach((operand) => {
       if (isDirectionOperand(operand)) {
-        // This node reads from a direction (e.g., NORTH)
-        // Find the neighbor PE that wrote to the opposite direction (e.g., SOUTH)
         const delta = directionToDelta(operand);
         if (delta) {
           const neighborCol = node.pe.col + delta.dx;
           const neighborRow = node.pe.row + delta.dy;
           const oppositeDir = getOppositeDirection(operand);
+          let matched = false;
 
-          // Look for a write at the same timestep or one timestep earlier
+          // Look for a same-iteration write at the same timestep or one timestep earlier
           for (let tOffset = 0; tOffset <= 1; tOffset++) {
             const searchTimestep = node.timestep - tOffset;
             if (searchTimestep < 0) continue;
 
             const key = `${neighborCol},${neighborRow},${oppositeDir},${searchTimestep}`;
             const writer = directionalWriteMap.get(key);
-            if (writer) {
+            if (writer && writer.id !== node.id) {
               edges.push({
                 source: writer.id,
                 target: node.id,
                 type: 'directional',
-                operand: `${oppositeDir}->${operand}`
+                operand: `${oppositeDir}->${operand}`,
+                isLoopCarried: false
               });
-              break; // Found a match, stop searching
+              matched = true;
+              break;
+            }
+          }
+
+          // Fallback: modulo-II wrap-around for loop-carried directional edges
+          if (!matched && compiledII > 0) {
+            const prevSlot = (node.indexPerII - 1 + compiledII) % compiledII;
+            const candidateSlots = prevSlot === node.indexPerII
+              ? [prevSlot]
+              : [prevSlot, node.indexPerII];
+
+            for (const slot of candidateSlots) {
+              const slotKey = `${neighborCol},${neighborRow},${oppositeDir},${slot}`;
+              const writers = directionalSlotWriteMap.get(slotKey) || [];
+              // Pick the latest writer from a later (or equal) timestep in the schedule
+              const wrapWriter = [...writers]
+                .reverse()
+                .find((w) => w.id !== node.id && w.timestep >= node.timestep);
+              if (wrapWriter) {
+                edges.push({
+                  source: wrapWriter.id,
+                  target: node.id,
+                  type: 'directional',
+                  operand: `${oppositeDir}->${operand}`,
+                  isLoopCarried: true
+                });
+                break;
+              }
             }
           }
         }

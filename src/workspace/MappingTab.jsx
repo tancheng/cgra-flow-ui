@@ -39,6 +39,7 @@ function MappingTab({
   instructionData,
   isLocked,
   onStartMapping,
+  onGenerateSverilog,
   selectedBenchmarkNames,
   currentBenchmark
 }) {
@@ -380,6 +381,21 @@ function MappingTab({
           >
             Start Mapping
           </Button>
+          {onGenerateSverilog && (
+            <Tooltip title="Save and jump to 3. Verification to generate SVerilog">
+              <span>
+                <Button
+                  variant="outlined"
+                  color="info"
+                  disabled={isLocked}
+                  onClick={onGenerateSverilog}
+                  startIcon={<PlayArrowIcon />}
+                >
+                  Generate SVerilog
+                </Button>
+              </span>
+            </Tooltip>
+          )}
         </Box>
       </Box>
     </Box>
@@ -403,6 +419,7 @@ MappingTab.propTypes = {
   instructionData: PropTypes.object,
   isLocked: PropTypes.bool.isRequired,
   onStartMapping: PropTypes.func.isRequired,
+  onGenerateSverilog: PropTypes.func,
   selectedBenchmarkNames: PropTypes.arrayOf(PropTypes.string).isRequired,
   currentBenchmark: PropTypes.string
 };

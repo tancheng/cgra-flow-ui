@@ -3,13 +3,13 @@ import { Alert, Box, Divider, Grid, Typography } from '@mui/material';
 import TestsPanel from './verification/TestsPanel';
 import SverilogPanel from './verification/SverilogPanel';
 
-function VerificationTab({ architecture, projectId, onSverilogSuccess, demoMode = false }) {
+function VerificationTab({ architecture, projectId, onSverilogSuccess, demoMode = false, autoTriggerKey = 0 }) {
 
   return (
     <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {demoMode && (
         <Alert severity="info">
-          Online Demo Mode: Verilator verification tests and SVerilog generation require the local Docker runner and are disabled here. Use Design &amp; Mapping in the cloud demo, or toggle off Online Demo when connected to a local Docker runner.
+          Online Demo Mode: Verilator simulation tests require a local Docker runner and are disabled here. SVerilog generation is enabled on the cloud runner (recommended: 2x2 CGRA due to 512MB RAM limit).
         </Alert>
       )}
       <Grid container spacing={2} sx={{ flex: 1, minHeight: 0 }}>
@@ -25,6 +25,7 @@ function VerificationTab({ architecture, projectId, onSverilogSuccess, demoMode 
             projectId={projectId}
             onSverilogSuccess={onSverilogSuccess}
             demoMode={demoMode}
+            autoTriggerKey={autoTriggerKey}
           />
         </Grid>
       </Grid>
@@ -37,6 +38,7 @@ VerificationTab.propTypes = {
   projectId: PropTypes.string,
   onSverilogSuccess: PropTypes.func,
   demoMode: PropTypes.bool,
+  autoTriggerKey: PropTypes.number,
 };
 
 export default VerificationTab;
