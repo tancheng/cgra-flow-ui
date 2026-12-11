@@ -14,6 +14,7 @@ import {
   PE_OPCODE_FONT_SIZE,
   getOpcodeColor
 } from './constants';
+import { bindTapOrClick } from '../canvas/tapHelper';
 
 /**
  * Create an instruction PE layer
@@ -22,12 +23,13 @@ import {
  */
 export function createInstructionPeLayer(root) {
   const group = root.append('g').attr('class', 'layer-instruction-pe');
+  let tappedCoreId = null;
 
   /**
    * Render PE nodes with instruction state
    * @param {Array} peNodes - Array of PE node data with positions
    * @param {Map} activeInstructions - Map of coreId -> instruction data for current slide (index_per_ii)
-   * @param {Function} onHover - Callback when a PE node is hovered (instruction) or unhovered (null)
+   * @param {Function} onHover - Callback when a PE node is hovered/tapped (instruction) or cleared (null)
    * @param {Object} highlightedPE - Optional PE to highlight { col, row }
    */
   const render = (peNodes, activeInstructions = new Map(), onHover, highlightedPE = null) => {
@@ -115,7 +117,7 @@ export function createInstructionPeLayer(root) {
           .attr('fill', isActive ? PE_LABEL_FILL : 'transparent')
           .text(truncateOpcode(opcode));
 
-        // Setup hover events
+        // Setup hover & touch-tap events
         node
           .on('mouseenter', () => {
             if (onHover && instruction) {
@@ -127,6 +129,18 @@ export function createInstructionPeLayer(root) {
               onHover(null);
             }
           });
+
+        bindTapOrClick(node, (event) => {
+          event.stopPropagation();
+          if (!onHover) return;
+          if (!instruction || tappedCoreId === datum.coreId) {
+            tappedCoreId = null;
+            onHover(null);
+          } else {
+            tappedCoreId = datum.coreId;
+            onHover(instruction);
+          }
+        });
       });
   };
 

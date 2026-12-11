@@ -14,7 +14,9 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
-  Typography
+  Typography,
+  useMediaQuery,
+  useTheme
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import CloseIcon from '@mui/icons-material/Close';
@@ -41,6 +43,8 @@ function BenchmarkSelector({
   disabled
 }) {
   const [open, setOpen] = useState(false);
+  const theme = useTheme();
+  const isCompact = useMediaQuery(theme.breakpoints.down('sm'));
 
   const handleOpen = useCallback(() => {
     if (!disabled) {
@@ -78,7 +82,12 @@ function BenchmarkSelector({
   // Build button label
   const getButtonLabel = () => {
     if (selectedCount === 0) {
-      return 'No benchmark selected';
+      return isCompact ? 'Kernels (0)' : 'No benchmark selected';
+    }
+
+    if (isCompact) {
+      const shortName = currentBenchmark ? currentBenchmark.toUpperCase() : 'Kernels';
+      return `${shortName} (${selectedCount})`;
     }
 
     const currentLabel = currentBenchmark
@@ -94,10 +103,13 @@ function BenchmarkSelector({
         variant="outlined"
         onClick={handleOpen}
         disabled={disabled}
-        endIcon={<ExpandMoreIcon />}
+        endIcon={<ExpandMoreIcon fontSize="small" />}
         sx={{
           textTransform: 'none',
-          height: 40,
+          height: { xs: 34, sm: 40 },
+          px: { xs: 1.25, sm: 2 },
+          fontSize: { xs: '0.78rem', sm: '0.875rem' },
+          whiteSpace: 'nowrap',
           borderColor: 'rgba(148, 163, 184, 0.35)',
           color: 'text.primary',
           borderRadius: 2,

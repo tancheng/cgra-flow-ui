@@ -1,5 +1,19 @@
-import { useRef } from 'react';
-import { Box, Button, Chip, FormControl, IconButton, MenuItem, Select, Tooltip, Typography } from '@mui/material';
+import { useRef, useState } from 'react';
+import {
+  Box,
+  Button,
+  Chip,
+  FormControl,
+  IconButton,
+  MenuItem,
+  Select,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme
+} from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import PropTypes from 'prop-types';
@@ -24,6 +38,10 @@ function DesignTab({
   onClearCustomKernel
 }) {
   const fileInputRef = useRef(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [mobilePane, setMobilePane] = useState('split');
+
   const dropdownValue =
     currentBenchmark && availableBenchmarkNames.includes(currentBenchmark)
       ? currentBenchmark
@@ -34,6 +52,14 @@ function DesignTab({
       ? customKernel.filename
       : selectedBenchmarkNames.length > 0 ? selectedBenchmarkNames.join(', ') : dropdownValue;
 
+  const selectionLabel = !selection
+    ? 'Device'
+    : selection.type === 'cgra'
+      ? `CGRA: ${selection.id}`
+      : selection.type === 'pe'
+        ? `PE: ${selection.id}`
+        : 'Device';
+
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (file && onUploadCustomKernel) {
@@ -42,20 +68,30 @@ function DesignTab({
     e.target.value = '';
   };
 
+  const showCanvas = !isMobile || mobilePane !== 'config';
+  const showInspector = !isMobile || mobilePane !== 'canvas';
+
   return (
     <Box
       sx={{
         height: '100%',
         width: '100%',
         display: 'flex',
+        flexDirection: { xs: 'column', md: 'row' },
         overflow: 'hidden'
       }}
     >
-      {/* Canvas Area - 70% */}
+      {/* Canvas Area - 70% on desktop, adjustable height on mobile */}
       <Box
         sx={{
-          flex: '0 0 70%',
-          height: '100%',
+          display: showCanvas ? 'block' : 'none',
+          flex: isMobile
+            ? mobilePane === 'canvas'
+              ? '1 1 auto'
+              : '0 0 43%'
+            : '0 0 70%',
+          height: { xs: 'auto', md: '100%' },
+          minHeight: 0,
           position: 'relative',
           overflow: 'hidden'
         }}
@@ -67,33 +103,91 @@ function DesignTab({
         />
       </Box>
 
-      {/* Side Panel - 30% */}
+      {/* Mobile-only pane switcher & active selection chip */}
+      {isMobile && (
+        <Box
+          sx={{
+            px: 1.25,
+            py: 0.75,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            borderTop: showCanvas ? '1px solid' : 'none',
+            borderBottom: showInspector ? '1px solid' : 'none',
+            borderColor: 'divider',
+            bgcolor: 'rgba(15, 23, 42, 0.85)'
+          }}
+        >
+          <Chip
+            size="small"
+            label={selectionLabel}
+            color={selection ? 'primary' : 'default'}
+            variant={selection ? 'filled' : 'outlined'}
+            onDelete={selection ? () => onSelectionChange(null) : undefined}
+            onClick={() => {
+              if (mobilePane === 'canvas') setMobilePane('split');
+            }}
+            sx={{ maxWidth: 165, fontSize: '0.75rem' }}
+          />
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={mobilePane}
+            onChange={(_, next) => {
+              if (next) setMobilePane(next);
+            }}
+            aria-label="Mobile design layout mode"
+            sx={{
+              '& .MuiToggleButton-root': {
+                py: 0.25,
+                px: 1.25,
+                fontSize: '0.75rem',
+                textTransform: 'none'
+              }
+            }}
+          >
+            <ToggleButton value="split">Split</ToggleButton>
+            <ToggleButton value="canvas">Canvas</ToggleButton>
+            <ToggleButton value="config">Config</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
+
+      {/* Side Panel - 30% on desktop, bottom pane on mobile */}
       <Box
         sx={{
-          flex: '0 0 30%',
-          height: '100%',
+          flex: isMobile
+            ? showInspector
+              ? '1 1 auto'
+              : '0 0 auto'
+            : '0 0 30%',
+          height: { xs: 'auto', md: '100%' },
+          minHeight: 0,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          borderLeft: '1px solid',
+          borderLeft: { xs: 'none', md: '1px solid' },
           borderColor: 'divider'
         }}
       >
-        <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-          <SidePanel
-            architecture={architecture}
-            selection={selection}
-            onPropertyChange={onPropertyChange}
-            onApplyAIConfig={onApplyAIConfig}
-            mappingInfo={mappingInfo}
-            disabled={disabled}
-          />
-        </Box>
+        {showInspector && (
+          <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <SidePanel
+              architecture={architecture}
+              selection={selection}
+              onPropertyChange={onPropertyChange}
+              onApplyAIConfig={onApplyAIConfig}
+              mappingInfo={mappingInfo}
+              disabled={disabled}
+            />
+          </Box>
+        )}
 
         {onCompileAndMap && (
           <Box
             sx={{
-              p: 1.5,
+              p: { xs: 1, md: 1.5 },
               borderTop: '1px solid',
               borderColor: 'divider',
               bgcolor: 'rgba(148, 163, 184, 0.08)',
@@ -112,7 +206,7 @@ function DesignTab({
                 sx={{ maxWidth: 165 }}
               />
             ) : availableBenchmarkNames.length > 0 && onSelectBenchmark ? (
-              <FormControl size="small" sx={{ minWidth: 96, flex: 1 }} disabled={disabled}>
+              <FormControl size="small" sx={{ minWidth: 92, flex: 1 }} disabled={disabled}>
                 <Select
                   value={dropdownValue}
                   onChange={(e) => onSelectBenchmark(e.target.value)}

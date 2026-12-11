@@ -23,15 +23,16 @@ function LayerControl({ statusLabel, selectedValues, options, onToggle, sx }) {
       elevation={0}
       sx={[
         {
-          px: 2,
-          py: 1.5,
+          px: { xs: 1.25, sm: 2 },
+          py: { xs: 1, sm: 1.5 },
           borderRadius: 2,
           bgcolor: 'rgba(15,23,42,0.92)',
           border: '1px solid rgba(148,163,184,0.35)',
           display: 'flex',
           flexDirection: 'column',
-          gap: 1.5,
-          width: 260,
+          gap: { xs: 1, sm: 1.5 },
+          width: { xs: 185, sm: 260 },
+          maxWidth: 'calc(100% - 16px)',
           pointerEvents: 'auto'
         },
         ...(Array.isArray(sx) ? sx : [sx])

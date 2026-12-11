@@ -12,6 +12,7 @@ import {
   PE_STROKE
 } from './constants';
 import { applyPeLabel } from './utils';
+import { bindTapOrClick } from './tapHelper';
 
 export function createPeNodesLayer(root, { onSelectionChange } = {}) {
   const group = root
@@ -43,25 +44,26 @@ export function createPeNodesLayer(root, { onSelectionChange } = {}) {
       .enter()
       .append('g')
       .attr('class', 'pe-node')
-      .style('cursor', 'pointer')
-      .on('click', (event, datum) => {
-        event.stopPropagation();
-        const allConnections = Array.isArray(datum.connections) ? datum.connections : [];
-        const incoming = allConnections.filter((connection) => connection.orientation === 'incoming');
-        const outgoing = allConnections.filter((connection) => connection.orientation === 'outgoing');
+      .style('cursor', 'pointer');
 
-        console.groupCollapsed('PE selected:', datum.id);
-        console.log('PE data:', datum);
-        console.groupCollapsed('Outgoing connections');
-        outgoing.forEach((connection) => console.log(connection));
-        console.groupEnd();
-        console.groupCollapsed('Incoming connections');
-        incoming.forEach((connection) => console.log(connection));
-        console.groupEnd();
-        console.groupEnd();
-        console.log('All PE connections:', allConnections);
-        onSelectionChange?.({ type: 'pe', id: datum.id, cgraId: datum.cgraId });
-      });
+    bindTapOrClick(nodeEnter, (event, datum) => {
+      event.stopPropagation();
+      const allConnections = Array.isArray(datum.connections) ? datum.connections : [];
+      const incoming = allConnections.filter((connection) => connection.orientation === 'incoming');
+      const outgoing = allConnections.filter((connection) => connection.orientation === 'outgoing');
+
+      console.groupCollapsed('PE selected:', datum.id);
+      console.log('PE data:', datum);
+      console.groupCollapsed('Outgoing connections');
+      outgoing.forEach((connection) => console.log(connection));
+      console.groupEnd();
+      console.groupCollapsed('Incoming connections');
+      incoming.forEach((connection) => console.log(connection));
+      console.groupEnd();
+      console.groupEnd();
+      console.log('All PE connections:', allConnections);
+      onSelectionChange?.({ type: 'pe', id: datum.id, cgraId: datum.cgraId });
+    });
 
     nodeEnter.append('rect').attr('rx', 8).attr('ry', 8);
 

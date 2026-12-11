@@ -6,7 +6,9 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
-  Typography
+  Typography,
+  useMediaQuery,
+  useTheme
 } from '@mui/material';
 import PropTypes from 'prop-types';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -50,6 +52,9 @@ function MappingTab({
   onClearCustomKernel
 }) {
   const fileInputRef = useRef(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [mobilePane, setMobilePane] = useState('both');
   // Graph view mode: 'dataflow' (DotGraph) or 'dependency' (DependencyGraph)
   const [graphViewMode, setGraphViewMode] = useState('dependency');
 
@@ -104,12 +109,15 @@ function MappingTab({
 
   // Handle clicks on dependency graph nodes - jump to that slide (index_per_ii) and highlight PE
   const handleNodeClick = useCallback((nodeInfo) => {
+    if (isMobile && mobilePane === 'graph') {
+      setMobilePane('grid');
+    }
     setJumpTarget({
       indexPerII: nodeInfo.indexPerII,
       pe: nodeInfo.pe,
       id: Date.now() // Unique ID to trigger effect even if same node clicked twice
     });
-  }, []);
+  }, [isMobile, mobilePane]);
 
   const getJobStatusDisplay = () => {
     if (!latestMappingJob) return null;
@@ -202,15 +210,20 @@ function MappingTab({
       ? latestMappingJob.info.benchmarks
       : {};
 
+  const showGraphPane = !isMobile || mobilePane !== 'grid' || !(hasGraphData || hasInstructionData);
+  const showGridPane = (hasGraphData || hasInstructionData) && (!isMobile || mobilePane !== 'graph');
+
   return (
     <Box
       sx={{
         height: '100%',
-        display: 'grid',
+        display: { xs: 'flex', md: 'grid' },
+        flexDirection: 'column',
         gridTemplateRows: viewableBenchmarks.length > 1 ? 'auto 1fr auto' : '1fr auto',
         gap: 1.5,
-        p: 2,
-        overflow: 'hidden'
+        p: { xs: 1.25, md: 2 },
+        overflowY: { xs: 'auto', md: 'hidden' },
+        overflowX: 'hidden'
       }}
     >
       {viewableBenchmarks.length > 1 && (
@@ -261,127 +274,54 @@ function MappingTab({
         </Box>
       )}
 
-      {/* Top section: split left/right */}
+      {isMobile && (hasGraphData || hasInstructionData) && (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={mobilePane}
+            onChange={(_, next) => {
+              if (next) setMobilePane(next);
+            }}
+            aria-label="Mobile mapping view mode"
+            sx={{
+              '& .MuiToggleButton-root': {
+                py: 0.25,
+                px: 1.25,
+                fontSize: '0.75rem',
+                textTransform: 'none'
+              }
+            }}
+          >
+            <ToggleButton value="both">Both</ToggleButton>
+            <ToggleButton value="graph">Graph</ToggleButton>
+            <ToggleButton value="grid">PE Grid</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
+
+      {/* Top section: split left/right on desktop, stacked/switchable on mobile */}
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: hasGraphData || hasInstructionData ? '1fr 1fr' : '1fr',
+          gridTemplateColumns: {
+            xs: '1fr',
+            md: hasGraphData || hasInstructionData ? '1fr 1fr' : '1fr'
+          },
           gap: 2,
+          flex: { xs: '0 0 auto', md: 'initial' },
           minHeight: 0,
-          overflow: 'hidden'
+          overflow: { xs: 'visible', md: 'hidden' }
         }}
       >
         {/* Left panel: Graph View (Dataflow or Dependency) */}
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: 1,
-            overflow: 'hidden',
-            bgcolor: 'rgba(15, 23, 42, 0.3)'
-          }}
-        >
-          <Box
-            sx={{
-              p: 1.5,
-              borderBottom: '1px solid',
-              borderColor: 'divider',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}
-          >
-            <Typography variant="subtitle2" sx={{ color: 'text.secondary' }}>
-              {graphViewMode === 'dataflow' ? 'Dataflow Graph' : 'Dependency Graph'}
-            </Typography>
-            {hasInstructionData && (
-              <ToggleButtonGroup
-                value={graphViewMode}
-                exclusive
-                onChange={handleGraphViewModeChange}
-                size="small"
-                sx={{ '& .MuiToggleButton-root': { py: 0.5, px: 1 } }}
-              >
-                <ToggleButton value="dataflow">
-                  <Tooltip title="Algorithm dataflow (graphviz)">
-                    <AccountTreeIcon fontSize="small" />
-                  </Tooltip>
-                </ToggleButton>
-                <ToggleButton value="dependency">
-                  <Tooltip title="Compute dependencies (1-to-1 PE linking)">
-                    <TimelineIcon fontSize="small" />
-                  </Tooltip>
-                </ToggleButton>
-              </ToggleButtonGroup>
-            )}
-          </Box>
-          <Box sx={{ flex: 1, overflow: 'auto', p: 1.5 }}>
-            {graphViewMode === 'dataflow' ? (
-              // Dataflow Graph (existing DotGraph)
-              hasGraphData ? (
-                graphData[currentBenchmark].map((g) => (
-                  <Box key={g.file} sx={{ mb: 2 }}>
-                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
-                      {g.file}
-                    </Typography>
-                    <DotGraph graph={g.json} highlightedPatterns={hoveredOpcodes} />
-                  </Box>
-                ))
-              ) : (
-                <Box
-                  sx={{
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'text.secondary',
-                    textAlign: 'center',
-                    p: 3
-                  }}
-                >
-                  <Typography variant="body2" sx={{ mb: 2 }}>
-                    No mapping results available
-                  </Typography>
-                  <Typography variant="caption">
-                    Select benchmarks and click &quot;Start Mapping&quot; to generate results
-                  </Typography>
-                </Box>
-              )
-            ) : (
-              // Dependency Graph (new)
-              hasInstructionData ? (
-                <DependencyGraph
-                  instructionData={instructionData[currentBenchmark]}
-                  highlightedNodeId={highlightedNodeId}
-                  currentSlide={currentAnimationSlide}
-                  onNodeClick={handleNodeClick}
-                />
-              ) : (
-                <Box
-                  sx={{
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'text.secondary'
-                  }}
-                >
-                  <Typography variant="body2">No instruction data available</Typography>
-                </Box>
-              )
-            )}
-          </Box>
-        </Box>
-
-        {/* Right panel: Instruction Mapping Grid (only show if we have data) */}
-        {(hasGraphData || hasInstructionData) && (
+        {showGraphPane && (
           <Box
             sx={{
               display: 'flex',
               flexDirection: 'column',
+              height: { xs: hasGraphData || hasInstructionData ? 380 : 220, md: 'auto' },
+              minHeight: 0,
               border: '1px solid',
               borderColor: 'divider',
               borderRadius: 1,
@@ -389,12 +329,121 @@ function MappingTab({
               bgcolor: 'rgba(15, 23, 42, 0.3)'
             }}
           >
-            <Box sx={{ p: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+            <Box
+              sx={{
+                p: { xs: 1, md: 1.5 },
+                borderBottom: '1px solid',
+                borderColor: 'divider',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <Typography variant="subtitle2" sx={{ color: 'text.secondary' }}>
+                {graphViewMode === 'dataflow' ? 'Dataflow Graph' : 'Dependency Graph'}
+              </Typography>
+              {hasInstructionData && (
+                <ToggleButtonGroup
+                  value={graphViewMode}
+                  exclusive
+                  onChange={handleGraphViewModeChange}
+                  size="small"
+                  sx={{ '& .MuiToggleButton-root': { py: 0.5, px: 1 } }}
+                >
+                  <ToggleButton value="dataflow">
+                    <Tooltip title="Algorithm dataflow (graphviz)">
+                      <AccountTreeIcon fontSize="small" />
+                    </Tooltip>
+                  </ToggleButton>
+                  <ToggleButton value="dependency">
+                    <Tooltip title="Compute dependencies (1-to-1 PE linking)">
+                      <TimelineIcon fontSize="small" />
+                    </Tooltip>
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              )}
+            </Box>
+            <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: { xs: 1, md: 1.5 } }}>
+              {graphViewMode === 'dataflow' ? (
+                // Dataflow Graph (existing DotGraph)
+                hasGraphData ? (
+                  graphData[currentBenchmark].map((g) => (
+                    <Box key={g.file} sx={{ mb: 2 }}>
+                      <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
+                        {g.file}
+                      </Typography>
+                      <DotGraph graph={g.json} highlightedPatterns={hoveredOpcodes} />
+                    </Box>
+                  ))
+                ) : (
+                  <Box
+                    sx={{
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'text.secondary',
+                      textAlign: 'center',
+                      p: 3
+                    }}
+                  >
+                    <Typography variant="body2" sx={{ mb: 2 }}>
+                      No mapping results available
+                    </Typography>
+                    <Typography variant="caption">
+                      Select benchmarks and click &quot;Start Mapping&quot; to generate results
+                    </Typography>
+                  </Box>
+                )
+              ) : (
+                // Dependency Graph (new)
+                hasInstructionData ? (
+                  <DependencyGraph
+                    instructionData={instructionData[currentBenchmark]}
+                    highlightedNodeId={highlightedNodeId}
+                    currentSlide={currentAnimationSlide}
+                    onNodeClick={handleNodeClick}
+                  />
+                ) : (
+                  <Box
+                    sx={{
+                      height: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'text.secondary'
+                    }}
+                  >
+                    <Typography variant="body2">No instruction data available</Typography>
+                  </Box>
+                )
+              )}
+            </Box>
+          </Box>
+        )}
+
+        {/* Right panel: Instruction Mapping Grid (only show if we have data) */}
+        {showGridPane && (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              height: { xs: 420, md: 'auto' },
+              minHeight: 0,
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: 1,
+              overflow: 'hidden',
+              bgcolor: 'rgba(15, 23, 42, 0.3)'
+            }}
+          >
+            <Box sx={{ p: { xs: 1, md: 1.5 }, borderBottom: '1px solid', borderColor: 'divider' }}>
               <Typography variant="subtitle2" sx={{ color: 'text.secondary' }}>
                 PE Instruction Mapping
               </Typography>
             </Box>
-            <Box sx={{ flex: 1, overflow: 'hidden', p: 1.5 }}>
+            <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', p: { xs: 1, md: 1.5 } }}>
               {hasInstructionData ? (
                 <MappingInstructionGrid
                   instructionData={instructionData[currentBenchmark]}
@@ -423,12 +472,12 @@ function MappingTab({
       {/* Bottom section: Job Status and Controls */}
       <Box
         sx={{
-          p: 2,
+          p: { xs: 1.25, md: 2 },
           bgcolor: 'rgba(148, 163, 184, 0.1)',
           borderRadius: 1,
           display: 'flex',
           flexDirection: 'column',
-          gap: 2
+          gap: { xs: 1.25, md: 2 }
         }}
       >
         {/* Job status */}

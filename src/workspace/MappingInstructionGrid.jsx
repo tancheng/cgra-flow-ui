@@ -148,7 +148,13 @@ function SingleGridView({ instructionData, indexPerII, onInstructionHover, highl
       width="100%"
       height="100%"
       viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-      style={{ background: 'rgba(15, 23, 42, 0.5)', borderRadius: 8 }}
+      style={{
+        background: 'rgba(15, 23, 42, 0.5)',
+        borderRadius: 8,
+        touchAction: 'none',
+        userSelect: 'none',
+        WebkitTapHighlightColor: 'transparent'
+      }}
     />
   );
 }

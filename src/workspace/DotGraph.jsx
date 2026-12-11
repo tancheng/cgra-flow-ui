@@ -417,8 +417,14 @@ export default function DotGraph({ graph, width = 800, height = 600, highlighted
       <svg
         ref={svgRef}
         width="100%"
-        height={maximized ? 'calc(100vh - 64px)' : height}
-        style={{ display: 'block', background: 'rgba(15, 23, 42, 0.5)' }}
+        height={maximized ? 'calc(100dvh - 64px)' : height}
+        style={{
+          display: 'block',
+          background: 'rgba(15, 23, 42, 0.5)',
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitTapHighlightColor: 'transparent'
+        }}
       />
     </div>
   );

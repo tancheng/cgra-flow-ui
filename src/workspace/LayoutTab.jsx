@@ -106,15 +106,28 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   }, [jobId]);
 
   return (
-    <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Box
+      sx={{
+        height: '100%',
+        p: { xs: 1.25, md: 2 },
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.5,
+        overflowY: { xs: 'auto', md: 'hidden' }
+      }}
+    >
       {demoMode && (
-        <Alert severity="info">
+        <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
           Online Demo Mode: Yosys synthesis (Area/Power) and OpenROAD Place &amp; Route require the local Docker runner and are disabled here. Use Design &amp; Mapping in the cloud demo, or toggle off Online Demo when connected to a local Docker runner.
         </Alert>
       )}
-      <Grid container spacing={2} sx={{ flex: 1, minHeight: 0 }}>
+      <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>
         {/* Left column: Report Area/Power */}
-        <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
+        <Grid
+          size={{ xs: 12, md: 'grow' }}
+          sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' } }}
+        >
           <Accordion defaultExpanded>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
               <Typography variant="subtitle1" fontWeight="bold">Report Area/Power</Typography>
@@ -129,11 +142,14 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
           </Accordion>
         </Grid>
 
-        <Divider orientation="vertical" flexItem />
+        <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
 
         {/* Right column: Place and Route */}
-        <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
-          <Paper elevation={2} sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Grid
+          size={{ xs: 12, md: 'grow' }}
+          sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' } }}
+        >
+          <Paper elevation={2} sx={{ p: { xs: 2, md: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}>
             <Typography variant="h6">Place and Route</Typography>
 
             {/* Hidden file inputs */}

@@ -9,6 +9,7 @@ import PropTypes from 'prop-types';
 import * as d3 from 'd3';
 import { buildDependencyGraph } from './dependencyGraphUtils';
 import { getOpcodeColor, FLOW_COLORS } from './mapping-canvas/constants';
+import { bindTapOrClick } from './canvas/tapHelper';
 
 // Layout constants
 const NODE_WIDTH = 86;
@@ -369,8 +370,9 @@ export default function DependencyGraph({
       tooltip.style('opacity', 0);
     });
 
-    // Add click handler to nodes
-    nodesGroup.selectAll('.node').on('click', function () {
+    // Add touch-friendly tap/click handler to nodes
+    bindTapOrClick(nodesGroup.selectAll('.node'), function (event) {
+      event.stopPropagation();
       const nodeId = d3.select(this).attr('data-id');
       const node = layoutData.nodes.find((n) => n.id === nodeId);
       if (node && onNodeClick) {
@@ -693,8 +695,16 @@ export default function DependencyGraph({
       <svg
         ref={svgRef}
         width="100%"
-        height={maximized ? 'calc(100vh - 64px)' : '100%'}
-        style={{ display: 'block', background: 'rgba(15, 23, 42, 0.5)', flex: 1, minHeight: 0 }}
+        height={maximized ? 'calc(100dvh - 64px)' : '100%'}
+        style={{
+          display: 'block',
+          background: 'rgba(15, 23, 42, 0.5)',
+          flex: 1,
+          minHeight: 0,
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitTapHighlightColor: 'transparent'
+        }}
       />
     </div>
   );

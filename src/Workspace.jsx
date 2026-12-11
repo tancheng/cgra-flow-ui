@@ -15,9 +15,13 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Tab,
+  Tabs,
   Toolbar,
   Tooltip,
-  Typography
+  Typography,
+  useMediaQuery,
+  useTheme
 } from '@mui/material';
 import { Actions, Layout, Model } from 'flexlayout-react';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -97,6 +101,9 @@ const cloneAppData = (data) => {
 function Workspace() {
   const { projectId } = useParams();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isCompactNav = useMediaQuery(theme.breakpoints.down('sm'));
   const [appState, setAppState] = useState(null);
   const [projectName, setProjectName] = useState('');
   const [selection, setSelection] = useState(null);
@@ -110,6 +117,7 @@ function Workspace() {
   const [graphData, setGraphData] = useState({});
   const [instructionData, setInstructionData] = useState({});
   const [model] = useState(() => Model.fromJson(mainLayout));
+  const [activeTabComponent, setActiveTabComponent] = useState('design');
   const [currentBenchmark, setCurrentBenchmark] = useState(null);
   const [sverilogDone, setSverilogDone] = useState(false);
   const [sverilogTriggerCount, setSverilogTriggerCount] = useState(0);
@@ -740,6 +748,7 @@ function Workspace() {
   }, [projectId, appState, saving, isLocked, handleCloseMenu, showError, showSuccess]);
 
   const selectTabByComponent = useCallback((componentName) => {
+    setActiveTabComponent(componentName);
     let targetTabId = null;
     model.visitNodes((node) => {
       if (node.getType() === 'tab' && node.getComponent() === componentName) {
@@ -750,6 +759,15 @@ function Workspace() {
       model.doAction(Actions.selectTab(targetTabId));
     }
   }, [model]);
+
+  const handleModelChange = useCallback((updatedModel) => {
+    const activeTabset = updatedModel.getActiveTabset() || updatedModel.getFirstTabSet();
+    const selectedNode = activeTabset?.getSelectedNode?.();
+    const comp = selectedNode?.getComponent?.();
+    if (comp) {
+      setActiveTabComponent(comp);
+    }
+  }, []);
 
   const handleUploadCustomKernel = useCallback(async (file) => {
     if (!file || isLocked) return;
@@ -1057,9 +1075,8 @@ function Workspace() {
     });
   }, []);
 
-  const factory = useCallback(
-    (node) => {
-      const component = node.getComponent();
+  const renderTabContent = useCallback(
+    (component) => {
       const selectedBenchmarkNames = getSelectedBenchmarkNames();
       const availableBenchmarkNames = Object.keys(availableBenchmarks);
 
@@ -1130,12 +1147,17 @@ function Workspace() {
     [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, handleDesignBenchmarkChange, handleJumpToSverilog, handleJumpToTests, handleCurrentBenchmarkChange, handleUploadCustomKernel, handleClearCustomKernel, customKernel, availableBenchmarks, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, sverilogTriggerCount, testsTriggerCount, handleSverilogSuccess, demoMode]
   );
 
+  const factory = useCallback(
+    (node) => renderTabContent(node.getComponent()),
+    [renderTabContent]
+  );
+
   // Show loading state
   if (loading) {
     return (
       <Box
         sx={{
-          minHeight: '100vh',
+          minHeight: '100dvh',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -1157,7 +1179,7 @@ function Workspace() {
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        minHeight: '100vh',
+        minHeight: '100dvh',
         bgcolor: 'background.default',
         color: 'text.primary'
       }}
@@ -1175,19 +1197,21 @@ function Workspace() {
         <Toolbar
           disableGutters
           sx={{
-            px: 3,
+            px: { xs: 1.25, sm: 2, md: 3 },
             minHeight: NAVBAR_HEIGHT,
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            gap: 1
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.75, md: 2 }, minWidth: 0 }}>
             <ButtonBase
               onClick={handleBackToDashboard}
               sx={{
                 borderRadius: 1,
-                px: 1,
+                px: { xs: 0.5, sm: 1 },
                 py: 0.5,
+                flexShrink: 0,
                 '&:hover': {
                   bgcolor: 'rgba(148, 163, 184, 0.1)'
                 }
@@ -1197,8 +1221,10 @@ function Workspace() {
                 variant="h6"
                 sx={{
                   fontWeight: 700,
-                  letterSpacing: 2,
-                  textTransform: 'uppercase'
+                  fontSize: { xs: '0.95rem', sm: '1.25rem' },
+                  letterSpacing: { xs: 1, sm: 2 },
+                  textTransform: 'uppercase',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 CGRA Flow
@@ -1206,7 +1232,10 @@ function Workspace() {
             </ButtonBase>
             <Typography
               variant="body2"
+              noWrap
               sx={{
+                display: { xs: 'none', lg: 'block' },
+                maxWidth: 200,
                 color: 'text.secondary',
                 borderLeft: '1px solid rgba(148, 163, 184, 0.3)',
                 pl: 2
@@ -1253,25 +1282,43 @@ function Workspace() {
                   <CheckCircleIcon />
                 )
               }
-              label={saving ? 'Saving...' : hasUnsavedChanges ? 'To be saved' : 'Saved'}
+              label={
+                isCompactNav
+                  ? saving
+                    ? 'Saving'
+                    : hasUnsavedChanges
+                      ? 'Unsaved'
+                      : 'Saved'
+                  : saving
+                    ? 'Saving...'
+                    : hasUnsavedChanges
+                      ? 'To be saved'
+                      : 'Saved'
+              }
               color={saving ? 'info' : hasUnsavedChanges ? 'warning' : 'success'}
               variant="outlined"
-              sx={{ ml: 1 }}
+              sx={{ ml: { xs: 0, md: 1 }, flexShrink: 0 }}
             />
-            <Chip
-              size="small"
-              icon={isLocked ? <LockIcon /> : <CheckCircleIcon />}
-              label={
-                isLocked
-                  ? `1 job ${pendingJob?.status === 'running' ? 'running' : 'queued'}`
-                  : 'No pending jobs'
-              }
-              color={isLocked ? 'info' : 'default'}
-              variant="outlined"
-              sx={{ ml: 1 }}
-            />
+            {(!isCompactNav || isLocked) && (
+              <Chip
+                size="small"
+                icon={isLocked ? <LockIcon /> : <CheckCircleIcon />}
+                label={
+                  isLocked
+                    ? isCompactNav
+                      ? pendingJob?.status === 'running'
+                        ? 'Running'
+                        : 'Queued'
+                      : `1 job ${pendingJob?.status === 'running' ? 'running' : 'queued'}`
+                    : 'No pending jobs'
+                }
+                color={isLocked ? 'info' : 'default'}
+                variant="outlined"
+                sx={{ ml: { xs: 0, md: 1 }, flexShrink: 0 }}
+              />
+            )}
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.75, sm: 1.5 }, flexShrink: 0 }}>
             <BenchmarkSelector
               availableBenchmarks={availableBenchmarks}
               selectedBenchmarks={selectedBenchmarks}
@@ -1300,6 +1347,7 @@ function Workspace() {
                 size="small"
                 startIcon={<BugReportOutlinedIcon fontSize="small" />}
                 sx={{
+                  display: { xs: 'none', md: 'inline-flex' },
                   textTransform: 'none',
                   height: 40,
                   borderColor: 'rgba(148, 163, 184, 0.35)',
@@ -1324,6 +1372,7 @@ function Workspace() {
                 color="inherit"
                 aria-label="GitHub repository"
                 sx={{
+                  display: { xs: 'none', md: 'inline-flex' },
                   border: '1px solid rgba(148, 163, 184, 0.35)',
                   borderRadius: 2
                 }}
@@ -1335,13 +1384,16 @@ function Workspace() {
               color="inherit"
               edge="end"
               aria-label="open settings"
+              size={isCompactNav ? 'small' : 'medium'}
               sx={{
                 border: '1px solid rgba(148, 163, 184, 0.35)',
-                borderRadius: 2
+                borderRadius: 2,
+                width: { xs: 34, sm: 40 },
+                height: { xs: 34, sm: 40 }
               }}
               onClick={handleOpenMenu}
             >
-              <MenuIcon />
+              <MenuIcon fontSize={isCompactNav ? 'small' : 'medium'} />
             </IconButton>
           </Box>
         </Toolbar>
@@ -1398,7 +1450,9 @@ function Workspace() {
         sx={{
           flexGrow: 1,
           minHeight: 0,
-          height: `calc(100vh - ${NAVBAR_HEIGHT}px)`,
+          height: `calc(100dvh - ${NAVBAR_HEIGHT}px)`,
+          display: 'flex',
+          flexDirection: 'column',
           position: 'relative',
           overflow: 'hidden',
           '& .flexlayout__layout': {
@@ -1413,7 +1467,47 @@ function Workspace() {
           }
         }}
       >
-        <Layout model={model} factory={factory} />
+        {isMobile ? (
+          <>
+            <Box
+              sx={{
+                borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
+                bgcolor: 'rgba(15, 23, 42, 0.72)'
+              }}
+            >
+              <Tabs
+                value={activeTabComponent}
+                onChange={(_, nextTab) => selectTabByComponent(nextTab)}
+                variant="scrollable"
+                scrollButtons="auto"
+                allowScrollButtonsMobile
+                aria-label="Workspace workflow stages"
+                sx={{
+                  minHeight: 42,
+                  '& .MuiTab-root': {
+                    minHeight: 42,
+                    py: 0.75,
+                    px: 1.75,
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    textTransform: 'none'
+                  }
+                }}
+              >
+                <Tab value="design" label="1. Design" />
+                <Tab value="mapping" label="2. Mapping" />
+                <Tab value="verification" label="3. Verification" />
+                <Tab value="layout" label="4. Layout" />
+                <Tab value="stats" label="5. Stats" />
+              </Tabs>
+            </Box>
+            <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              {renderTabContent(activeTabComponent)}
+            </Box>
+          </>
+        ) : (
+          <Layout model={model} factory={factory} onModelChange={handleModelChange} />
+        )}
       </Box>
     </Box>
   );

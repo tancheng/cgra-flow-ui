@@ -4,12 +4,15 @@ import {
   Divider,
   FormControlLabel,
   IconButton,
+  InputAdornment,
   MenuItem,
   Switch,
   TextField,
   Tooltip,
   Typography
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import RemoveIcon from '@mui/icons-material/Remove';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { PROPERTY_SCHEMAS, PROPERTY_TITLES } from './propertySchemas';
@@ -157,6 +160,28 @@ function PropertyInspector({ architecture, selection, onPropertyChange, disabled
     onPropertyChange(target, property.key, event.target.checked);
   };
 
+  const handleStepNumberChange = (property, delta) => () => {
+    if (!target || !property.mutable || disabled) return;
+    const step = typeof property.step === 'number' && property.step > 0 ? property.step : 1;
+    const rawCurrent = getValueAtPath(entity, property.key);
+    const base =
+      typeof rawCurrent === 'number' && !Number.isNaN(rawCurrent)
+        ? rawCurrent
+        : typeof property.min === 'number'
+          ? property.min
+          : 0;
+    let nextValue = base + delta * step;
+    if (typeof property.min === 'number') {
+      nextValue = Math.max(property.min, nextValue);
+    }
+    if (typeof property.max === 'number') {
+      nextValue = Math.min(property.max, nextValue);
+    }
+    if (nextValue !== rawCurrent) {
+      onPropertyChange(target, property.key, nextValue);
+    }
+  };
+
   const evaluateProperty = (property) => {
     const dependencyMet = property.disabledWhen
       ? (() => {
@@ -179,10 +204,10 @@ function PropertyInspector({ architecture, selection, onPropertyChange, disabled
       <Box
         sx={{
           height: '100%',
-          p: 2.5,
+          p: { xs: 1.5, md: 2.5 },
           display: 'flex',
           flexDirection: 'column',
-          gap: 2,
+          gap: 1.5,
           borderRadius: 1,
           bgcolor: 'rgba(148,163,184,0.08)',
           color: 'text.secondary'
@@ -200,10 +225,10 @@ function PropertyInspector({ architecture, selection, onPropertyChange, disabled
     <Box
       sx={{
         height: '100%',
-        p: 2.5,
+        p: { xs: 1.5, md: 2.5 },
         display: 'flex',
         flexDirection: 'column',
-        gap: 2,
+        gap: { xs: 1.25, md: 2 },
         borderRadius: 1,
         bgcolor: 'rgba(148,163,184,0.08)',
         color: 'text.secondary',
@@ -222,9 +247,12 @@ function PropertyInspector({ architecture, selection, onPropertyChange, disabled
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(140px, 0.65fr) 1fr',
+          gridTemplateColumns: {
+            xs: 'minmax(112px, 0.85fr) minmax(136px, 1fr)',
+            sm: 'minmax(140px, 0.65fr) 1fr'
+          },
           rowGap: 1.25,
-          columnGap: 2,
+          columnGap: { xs: 1.25, sm: 2 },
           alignItems: 'center'
         }}
       >
@@ -463,28 +491,99 @@ function PropertyInspector({ architecture, selection, onPropertyChange, disabled
                   inputProps={{ 'data-testid': testId }}
                 />
               );
-            } else {
+            } else if (property.type === 'number') {
+              const numericVal = typeof value === 'number' && !Number.isNaN(value) ? value : null;
+              const atMin =
+                typeof property.min === 'number' && numericVal !== null && numericVal <= property.min;
+              const atMax =
+                typeof property.max === 'number' && numericVal !== null && numericVal >= property.max;
+
               input = (
                 <TextField
                   {...commonProps}
-                  type={property.type === 'number' ? 'number' : 'text'}
+                  type="number"
                   value={value ?? ''}
                   onChange={handleTextOrNumberChange(property)}
                   inputProps={{
                     min: property.min,
                     max: property.max,
                     step: property.step,
+                    inputMode: 'numeric',
+                    'data-testid': testId
+                  }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start" sx={{ mr: 0.25 }}>
+                        <IconButton
+                          size="small"
+                          edge="start"
+                          disabled={isDisabled || atMin}
+                          onClick={handleStepNumberChange(property, -1)}
+                          aria-label={`Decrease ${property.label}`}
+                          data-testid={`${testId}-decrement`}
+                          sx={{
+                            p: 0.4,
+                            borderRadius: 1,
+                            color: 'text.primary',
+                            border: '1px solid rgba(148,163,184,0.3)',
+                            '&:hover': { bgcolor: 'rgba(148,163,184,0.16)' }
+                          }}
+                        >
+                          <RemoveIcon sx={{ fontSize: 15 }} />
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                    endAdornment: (
+                      <InputAdornment position="end" sx={{ ml: 0.25 }}>
+                        <IconButton
+                          size="small"
+                          edge="end"
+                          disabled={isDisabled || atMax}
+                          onClick={handleStepNumberChange(property, 1)}
+                          aria-label={`Increase ${property.label}`}
+                          data-testid={`${testId}-increment`}
+                          sx={{
+                            p: 0.4,
+                            borderRadius: 1,
+                            color: 'text.primary',
+                            border: '1px solid rgba(148,163,184,0.3)',
+                            '&:hover': { bgcolor: 'rgba(148,163,184,0.16)' }
+                          }}
+                        >
+                          <AddIcon sx={{ fontSize: 15 }} />
+                        </IconButton>
+                      </InputAdornment>
+                    )
+                  }}
+                  sx={{
+                    '& .MuiOutlinedInput-root': {
+                      px: 1
+                    },
+                    '& input[type=number]': {
+                      textAlign: 'center',
+                      MozAppearance: 'textfield',
+                      px: 0.5
+                    },
+                    '& input[type=number]::-webkit-inner-spin-button, & input[type=number]::-webkit-outer-spin-button': {
+                      WebkitAppearance: 'none',
+                      margin: 0,
+                      display: 'none'
+                    }
+                  }}
+                />
+              );
+            } else {
+              input = (
+                <TextField
+                  {...commonProps}
+                  type="text"
+                  value={value ?? ''}
+                  onChange={handleTextOrNumberChange(property)}
+                  inputProps={{
                     'data-testid': testId
                   }}
                   multiline={property.multiline}
                   minRows={property.multiline ? 3 : undefined}
-                  sx={property.type === 'number' ? {
-                    '& input[type=number]::-webkit-inner-spin-button, & input[type=number]::-webkit-outer-spin-button': {
-                      opacity: 1,
-                      cursor: 'pointer',
-                      filter: 'invert(1)'
-                    }
-                  } : undefined}
                 />
               );
             }
