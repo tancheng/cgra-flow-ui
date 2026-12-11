@@ -5,6 +5,7 @@ import GridViewIcon from '@mui/icons-material/GridView';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import ViewInArIcon from '@mui/icons-material/ViewInAr';
+import PublicIcon from '@mui/icons-material/Public';
 import GuestButton from './GuestButton';
 
 const features = [
@@ -131,6 +132,26 @@ function LandingPage() {
                 '&:hover': { bgcolor: 'rgba(90, 215, 134, 0.08)' }
               }}
             />
+            <Button
+              component={RouterLink}
+              to="/stats"
+              variant="outlined"
+              size="large"
+              startIcon={<PublicIcon />}
+              sx={{
+                px: 3,
+                py: 1.5,
+                fontSize: '1rem',
+                borderColor: 'rgba(148, 163, 184, 0.45)',
+                color: 'text.primary',
+                '&:hover': {
+                  borderColor: 'primary.light',
+                  bgcolor: 'rgba(58, 168, 255, 0.08)'
+                }
+              }}
+            >
+              Visitor Stats
+            </Button>
           </Stack>
           {guestError && (
             <Alert severity="error" sx={{ mt: 3 }}>
