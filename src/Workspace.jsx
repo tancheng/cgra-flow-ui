@@ -8,15 +8,12 @@ import {
   ButtonBase,
   Chip,
   CircularProgress,
-  FormControlLabel,
   IconButton,
   ListItemIcon,
   ListItemText,
   Menu,
   MenuItem,
-  Switch,
   Toolbar,
-  Tooltip,
   Typography
 } from '@mui/material';
 import { Actions, Layout, Model } from 'flexlayout-react';
@@ -111,9 +108,7 @@ function Workspace() {
   const [sverilogTriggerCount, setSverilogTriggerCount] = useState(0);
   const [testsTriggerCount, setTestsTriggerCount] = useState(0);
   const [customKernel, setCustomKernel] = useState(null);
-  const [demoMode, setDemoMode] = useState(
-    () => import.meta.env.VITE_DEMO_MODE === 'true'
-  );
+  const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
   useEffect(() => {
     if (demoMode) {
       wakeCloudRunner();
@@ -1268,47 +1263,6 @@ function Workspace() {
             />
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Tooltip
-              title={
-                demoMode
-                  ? 'Online Demo Mode: Design & Mapping run on the cloud runner. Switch off to enable Verification, Synthesis & Layout for a local Docker runner.'
-                  : 'Full Mode: All stages enabled (requires local Docker runner).'
-              }
-            >
-              <FormControlLabel
-                control={
-                  <Switch
-                    size="small"
-                    checked={demoMode}
-                    onChange={(e) => setDemoMode(e.target.checked)}
-                    color="info"
-                  />
-                }
-                label={
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: demoMode ? 'info.light' : 'text.secondary',
-                      fontWeight: 600,
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    {demoMode ? 'Online Demo' : 'Full Mode'}
-                  </Typography>
-                }
-                sx={{
-                  m: 0,
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: 1.5,
-                  border: '1px solid',
-                  borderColor: demoMode
-                    ? 'rgba(56, 189, 248, 0.45)'
-                    : 'rgba(148, 163, 184, 0.3)',
-                  bgcolor: demoMode ? 'rgba(56, 189, 248, 0.1)' : 'transparent'
-                }}
-              />
-            </Tooltip>
             <BenchmarkSelector
               availableBenchmarks={availableBenchmarks}
               selectedBenchmarks={selectedBenchmarks}
