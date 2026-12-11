@@ -6,6 +6,7 @@ import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import ViewInArIcon from '@mui/icons-material/ViewInAr';
 import PublicIcon from '@mui/icons-material/Public';
+import GitHubIcon from '@mui/icons-material/GitHub';
 import GuestButton from './GuestButton';
 
 const features = [
@@ -151,6 +152,28 @@ function LandingPage() {
               }}
             >
               Visitor Stats
+            </Button>
+            <Button
+              component="a"
+              href="https://github.com/tancheng/CGRA-Flow"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="outlined"
+              size="large"
+              startIcon={<GitHubIcon />}
+              sx={{
+                px: 3,
+                py: 1.5,
+                fontSize: '1rem',
+                borderColor: 'rgba(148, 163, 184, 0.45)',
+                color: 'text.primary',
+                '&:hover': {
+                  borderColor: 'primary.light',
+                  bgcolor: 'rgba(58, 168, 255, 0.08)'
+                }
+              }}
+            >
+              GitHub
             </Button>
           </Stack>
           {guestError && (

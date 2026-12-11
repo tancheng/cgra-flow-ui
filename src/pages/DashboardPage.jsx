@@ -17,12 +17,15 @@ import {
   MenuItem,
   TextField,
   Toolbar,
+  Tooltip,
   Typography
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import LogoutIcon from '@mui/icons-material/Logout';
 import GridViewIcon from '@mui/icons-material/GridView';
+import GitHubIcon from '@mui/icons-material/GitHub';
+import BugReportOutlinedIcon from '@mui/icons-material/BugReportOutlined';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotification } from '../contexts/NotificationContext';
@@ -176,7 +179,35 @@ function DashboardPage() {
           >
             CGRA Flow
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Button
+              component="a"
+              href="https://github.com/tancheng/CGRA-Flow/issues/new"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              variant="outlined"
+              startIcon={<BugReportOutlinedIcon fontSize="small" />}
+              sx={{
+                textTransform: 'none',
+                borderColor: 'rgba(148, 163, 184, 0.35)',
+                color: 'text.primary'
+              }}
+            >
+              File an Issue
+            </Button>
+            <Tooltip title="View CGRA-Flow on GitHub">
+              <IconButton
+                component="a"
+                href="https://github.com/tancheng/CGRA-Flow"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+                aria-label="GitHub repository"
+              >
+                <GitHubIcon />
+              </IconButton>
+            </Tooltip>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {user?.is_anonymous ? 'Guest' : user?.email}
             </Typography>

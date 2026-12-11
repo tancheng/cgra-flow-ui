@@ -5,15 +5,18 @@ import { supabase } from './lib/supabase';
 import {
   AppBar,
   Box,
+  Button,
   ButtonBase,
   Chip,
   CircularProgress,
+  Divider,
   IconButton,
   ListItemIcon,
   ListItemText,
   Menu,
   MenuItem,
   Toolbar,
+  Tooltip,
   Typography
 } from '@mui/material';
 import { Actions, Layout, Model } from 'flexlayout-react';
@@ -22,6 +25,8 @@ import SaveIcon from '@mui/icons-material/Save';
 import HomeIcon from '@mui/icons-material/Home';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import LockIcon from '@mui/icons-material/Lock';
+import GitHubIcon from '@mui/icons-material/GitHub';
+import BugReportOutlinedIcon from '@mui/icons-material/BugReportOutlined';
 import 'flexlayout-react/style/dark.css';
 import { defaultAppData } from './workspace/app_data';
 import {
@@ -1266,7 +1271,7 @@ function Workspace() {
               sx={{ ml: 1 }}
             />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <BenchmarkSelector
               availableBenchmarks={availableBenchmarks}
               selectedBenchmarks={selectedBenchmarks}
@@ -1275,6 +1280,57 @@ function Workspace() {
               onCurrentChange={handleCurrentBenchmarkChange}
               disabled={isLocked}
             />
+            <Tooltip title="Report a bug or request a feature on GitHub Issues">
+              <Button
+                component="a"
+                href={`https://github.com/tancheng/CGRA-Flow/issues/new?${new URLSearchParams({
+                  body: [
+                    '### Description',
+                    '',
+                    '### Web UI Context',
+                    `- Project: ${projectName || 'Untitled'}`,
+                    `- Multi-CGRA Grid: ${architecture?.multiCgraRows ?? 1}x${architecture?.multiCgraColumns ?? 1}`,
+                    `- Per-CGRA Tiles: ${architecture?.CGRAs?.[0]?.perCgraRows ?? '?'}x${architecture?.CGRAs?.[0]?.perCgraColumns ?? '?'}`,
+                    `- Active Kernel: ${currentBenchmark || 'fir'}`
+                  ].join('\n')
+                }).toString()}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="outlined"
+                size="small"
+                startIcon={<BugReportOutlinedIcon fontSize="small" />}
+                sx={{
+                  textTransform: 'none',
+                  height: 40,
+                  borderColor: 'rgba(148, 163, 184, 0.35)',
+                  color: 'text.primary',
+                  borderRadius: 2,
+                  whiteSpace: 'nowrap',
+                  '&:hover': {
+                    borderColor: 'rgba(148, 163, 184, 0.5)',
+                    bgcolor: 'rgba(148, 163, 184, 0.1)'
+                  }
+                }}
+              >
+                File an Issue
+              </Button>
+            </Tooltip>
+            <Tooltip title="View CGRA-Flow on GitHub">
+              <IconButton
+                component="a"
+                href="https://github.com/tancheng/CGRA-Flow"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+                aria-label="GitHub repository"
+                sx={{
+                  border: '1px solid rgba(148, 163, 184, 0.35)',
+                  borderRadius: 2
+                }}
+              >
+                <GitHubIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <IconButton
               color="inherit"
               edge="end"
@@ -1308,6 +1364,31 @@ function Workspace() {
             <HomeIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>Back to dashboard</ListItemText>
+        </MenuItem>
+        <Divider />
+        <MenuItem
+          component="a"
+          href="https://github.com/tancheng/CGRA-Flow/issues/new"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleCloseMenu}
+        >
+          <ListItemIcon>
+            <BugReportOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>File an Issue</ListItemText>
+        </MenuItem>
+        <MenuItem
+          component="a"
+          href="https://github.com/tancheng/CGRA-Flow"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleCloseMenu}
+        >
+          <ListItemIcon>
+            <GitHubIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>GitHub Repository</ListItemText>
         </MenuItem>
       </Menu>
 
