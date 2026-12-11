@@ -1,6 +1,9 @@
 # CGRA-Flow UI
 
-A modern web-based interface for the CGRA (Coarse-Grained Reconfigurable Array) design flow. Built with React, Vite, and Material UI, with Supabase for authentication and data persistence.
+A modern web-based interface for the [CGRA-Flow](https://github.com/tancheng/CGRA-Flow) (Coarse-Grained Reconfigurable Array) design flow. Built with React, Vite, and Material UI, supporting both a cloud demo mode (Supabase + Render) and a full-toolchain local offline Docker mode (`VITE_LOCAL_MODE=true`).
+
+- **Online Demo**: https://cgra-flow.vercel.app (click **Try as Guest**, no sign-up needed)
+- **Full Offline Toolchain (Docker)**: see [CGRA-Flow Local Web UI](https://github.com/tancheng/CGRA-Flow#local-web-ui-recommended--mac--linux--windows-no-x11-needed)
 
 ## Tech Stack
 
