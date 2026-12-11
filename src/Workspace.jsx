@@ -40,6 +40,7 @@ import {
   MappingTab,
   VerificationTab,
   LayoutTab,
+  StatsTab,
   BenchmarkSelector
 } from './workspace/index.js';
 
@@ -65,7 +66,8 @@ const mainLayout = {
           { type: 'tab', name: '1. Design', component: 'design' },
           { type: 'tab', name: '2. Mapping', component: 'mapping' },
           { type: 'tab', name: '3. Verification', component: 'verification' },
-          { type: 'tab', name: '4. Layout', component: 'layout' }
+          { type: 'tab', name: '4. Layout', component: 'layout' },
+          { type: 'tab', name: '5. Stats', component: 'stats' }
         ]
       }
     ]
@@ -1114,6 +1116,8 @@ function Workspace() {
               demoMode={demoMode}
             />
           );
+        case 'stats':
+          return <StatsTab />;
         default:
           return null;
       }
