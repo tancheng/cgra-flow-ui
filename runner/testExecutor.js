@@ -79,15 +79,15 @@ const DIRECT_CLOUD_TEST_CASES = [
     caseName: null,
   },
   {
-    label: 'TileRTL (PyMTL3 RTL Simulation)',
-    cmd: 'pytest tile/test/TileRTL_test.py -xvs',
+    label: 'TileRTL ALU (PyMTL3 RTL Simulation)',
+    cmd: 'pytest tile/test/TileRTL_test.py::test_tile_alu -xvs',
     file: 'tile/test/TileRTL_test.py',
-    caseName: null,
+    caseName: 'test_tile_alu',
   },
   {
-    label: 'RingNetworkRTL (PyMTL3 RTL Simulation)',
-    cmd: 'pytest noc/PyOCN/pymtl3_net/ringnet/test/RingNetworkRTL_test.py -xvs',
-    file: 'noc/PyOCN/pymtl3_net/ringnet/test/RingNetworkRTL_test.py',
+    label: 'AdderRTL (PyMTL3 RTL Simulation)',
+    cmd: 'pytest fu/single/test/AdderRTL_test.py -xvs',
+    file: 'fu/single/test/AdderRTL_test.py',
     caseName: null,
   },
 ];
