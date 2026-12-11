@@ -8,6 +8,7 @@ import {
   CGRA_SELECTED_STROKE,
   CGRA_STROKE
 } from './constants';
+import { bindTapOrClick } from './tapHelper';
 
 export function createCgraNodesLayer(root, { onSelectionChange } = {}) {
   const group = root.append('g').attr('class', 'layer-cgra-nodes').attr('pointer-events', 'all');
@@ -28,11 +29,12 @@ export function createCgraNodesLayer(root, { onSelectionChange } = {}) {
       .enter()
       .append('g')
       .attr('class', 'cgra-node')
-      .style('cursor', 'pointer')
-      .on('click', (event, datum) => {
-        event.stopPropagation();
-        onSelectionChange?.({ type: 'cgra', id: datum.id, cgraId: datum.id });
-      });
+      .style('cursor', 'pointer');
+
+    bindTapOrClick(nodeEnter, (event, datum) => {
+      event.stopPropagation();
+      onSelectionChange?.({ type: 'cgra', id: datum.id, cgraId: datum.id });
+    });
 
     nodeEnter.append('rect').attr('class', 'cgra-boundary').attr('rx', 18).attr('ry', 18);
 

@@ -13,19 +13,38 @@ function VerificationTab({
 }) {
 
   return (
-    <Box sx={{ height: '100%', p: 2, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Box
+      sx={{
+        height: '100%',
+        p: { xs: 1.25, md: 2 },
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.5,
+        overflowY: { xs: 'auto', md: 'hidden' }
+      }}
+    >
       {demoMode && (
-        <Alert severity="info">
+        <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
           Online Demo Mode: Pure-Python PyMTL3 RTL component tests and low-memory SVerilog generation run on the cloud runner (recommended: 2x2 CGRA for SVerilog due to 512MB RAM limit). Full multi-CGRA suites, synthesis, and layout require a local Docker runner.
         </Alert>
       )}
-      <Grid container spacing={2} sx={{ flex: 1, minHeight: 0 }}>
-        <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
+      <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>
+        <Grid
+          size={{ xs: 12, md: 'grow' }}
+          sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' } }}
+        >
           <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>Tests</Typography>
           <TestsPanel projectId={projectId} demoMode={demoMode} autoTriggerKey={testsAutoTriggerKey} />
         </Grid>
-        <Divider orientation="vertical" flexItem />
-        <Grid size="grow" sx={{ height: '100%', overflow: 'auto' }}>
+        <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
+        <Grid size={12} sx={{ display: { xs: 'block', md: 'none' } }}>
+          <Divider />
+        </Grid>
+        <Grid
+          size={{ xs: 12, md: 'grow' }}
+          sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' } }}
+        >
           <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>SVerilog</Typography>
           <SverilogPanel
             architecture={architecture}

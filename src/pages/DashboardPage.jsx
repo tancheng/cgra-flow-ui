@@ -168,18 +168,20 @@ function DashboardPage() {
           borderBottom: '1px solid rgba(148, 163, 184, 0.2)'
         }}
       >
-        <Toolbar sx={{ justifyContent: 'space-between' }}>
+        <Toolbar sx={{ justifyContent: 'space-between', px: { xs: 1.5, sm: 3 }, gap: 1 }}>
           <Typography
             variant="h6"
             sx={{
               fontWeight: 700,
-              letterSpacing: 2,
-              textTransform: 'uppercase'
+              fontSize: { xs: '1rem', sm: '1.25rem' },
+              letterSpacing: { xs: 1, sm: 2 },
+              textTransform: 'uppercase',
+              whiteSpace: 'nowrap'
             }}
           >
             CGRA Flow
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1.5 }, minWidth: 0 }}>
             <Button
               component="a"
               href="https://github.com/tancheng/CGRA-Flow/issues/new"
@@ -189,13 +191,29 @@ function DashboardPage() {
               variant="outlined"
               startIcon={<BugReportOutlinedIcon fontSize="small" />}
               sx={{
+                display: { xs: 'none', sm: 'inline-flex' },
                 textTransform: 'none',
+                whiteSpace: 'nowrap',
                 borderColor: 'rgba(148, 163, 184, 0.35)',
                 color: 'text.primary'
               }}
             >
               File an Issue
             </Button>
+            <Tooltip title="Report an issue on GitHub">
+              <IconButton
+                component="a"
+                href="https://github.com/tancheng/CGRA-Flow/issues/new"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+                size="small"
+                aria-label="File an Issue"
+                sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
+              >
+                <BugReportOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <Tooltip title="View CGRA-Flow on GitHub">
               <IconButton
                 component="a"
@@ -203,35 +221,43 @@ function DashboardPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 color="inherit"
+                size="small"
                 aria-label="GitHub repository"
               >
-                <GitHubIcon />
+                <GitHubIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            <Typography
+              variant="body2"
+              noWrap
+              sx={{ color: 'text.secondary', maxWidth: { xs: 88, sm: 220 } }}
+            >
               {user?.is_anonymous ? 'Guest' : user?.email}
             </Typography>
             <IconButton
               color="inherit"
+              size="small"
               onClick={handleSignOut}
               title="Sign out"
             >
-              <LogoutIcon />
+              <LogoutIcon fontSize="small" />
             </IconButton>
           </Box>
         </Toolbar>
       </AppBar>
 
-      <Container maxWidth="lg" sx={{ py: 4 }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 2.5, sm: 4 }, px: { xs: 2, sm: 3 } }}>
         <Box
           sx={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            mb: 4
+            flexWrap: 'wrap',
+            gap: 1.5,
+            mb: { xs: 2.5, sm: 4 }
           }}
         >
-          <Typography variant="h4" sx={{ fontWeight: 600 }}>
+          <Typography variant="h4" sx={{ fontWeight: 600, fontSize: { xs: '1.5rem', sm: '2.125rem' } }}>
             My Projects
           </Typography>
           <Button

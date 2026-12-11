@@ -6,6 +6,7 @@ import {
   CGRA_ROUTER_SELECTED_STROKE,
   CGRA_ROUTER_STROKE
 } from './constants';
+import { bindTapOrClick } from './tapHelper';
 
 export function createCgraConnectionsLayer(root, { onSelectionChange } = {}) {
   const group = root.append('g').attr('class', 'layer-cgra-connections');
@@ -84,11 +85,12 @@ export function createCgraConnectionsLayer(root, { onSelectionChange } = {}) {
       .attr('stroke', CGRA_ROUTER_STROKE)
       .attr('stroke-width', 3)
       .attr('stroke-opacity', 0.85)
-      .style('cursor', 'pointer')
-      .on('click', (event, datum) => {
-        event.stopPropagation();
-        onSelectionChange?.({ type: 'cgra', id: datum.id, cgraId: datum.id });
-      });
+      .style('cursor', 'pointer');
+
+    bindTapOrClick(switchEnter, (event, datum) => {
+      event.stopPropagation();
+      onSelectionChange?.({ type: 'cgra', id: datum.id, cgraId: datum.id });
+    });
 
     switchEnter
       .merge(switchSelection)

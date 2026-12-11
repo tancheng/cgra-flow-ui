@@ -20,6 +20,7 @@ import { createCgraNodesLayer } from './canvas/cgraNodesLayer';
 import { buildCanvasLayout } from './canvas/layout';
 import { createPeConnectionsLayer } from './canvas/peConnectionsLayer';
 import { createPeNodesLayer } from './canvas/peNodesLayer';
+import { bindBackgroundTapOrClick } from './canvas/tapHelper';
 import LayerControl from './LayerControl';
 
 const LAYER_VALUES = {
@@ -355,7 +356,7 @@ function MainCanvas({ architecture, selection, onSelectionChange }) {
       if (event.defaultPrevented) return;
       onSelectionChange?.(null);
     };
-    svg.on('click', handleBackgroundClick);
+    bindBackgroundTapOrClick(svg, svgRef.current, handleBackgroundClick);
 
     const handleZoom = (event) => {
       zoomTransformRef.current = event.transform;
@@ -396,6 +397,7 @@ function MainCanvas({ architecture, selection, onSelectionChange }) {
 
     return () => {
       svg.on('.zoom', null);
+      svg.on('.cgrabgtap', null);
       svg.on('click', null);
       zoomBehaviorRef.current = null;
       zoomGroupRef.current = null;
@@ -467,7 +469,7 @@ function MainCanvas({ architecture, selection, onSelectionChange }) {
       sx={{
         width: '100%',
         height: '100%',
-        p: 3,
+        p: { xs: 1, md: 3 },
         bgcolor: 'rgba(15,23,42,0.55)',
         borderRadius: 1,
         boxShadow: 'inset 0 0 0 1px rgba(148,163,184,0.25)'
@@ -480,7 +482,16 @@ function MainCanvas({ architecture, selection, onSelectionChange }) {
           height: '100%'
         }}
       >
-        <svg ref={svgRef} style={{ width: '100%', height: '100%' }} />
+        <svg
+          ref={svgRef}
+          style={{
+            width: '100%',
+            height: '100%',
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitTapHighlightColor: 'transparent'
+          }}
+        />
         <LayerControl
           statusLabel={autoEnabled ? `Auto • ${resolvedLayerLabel}` : `Manual • ${resolvedLayerLabel}`}
           selectedValues={selectedValues}
@@ -488,8 +499,8 @@ function MainCanvas({ architecture, selection, onSelectionChange }) {
           onToggle={handleLayerToggle}
           sx={{
             position: 'absolute',
-            top: 16,
-            right: 16
+            top: { xs: 8, md: 16 },
+            right: { xs: 8, md: 16 }
           }}
         />
       </Box>
