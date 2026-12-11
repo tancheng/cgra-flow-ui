@@ -30,8 +30,22 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
     };
   }, []);
 
+  const multiCgraRows = architecture?.architecture?.multiCgraRows ?? 1;
+  const multiCgraCols = architecture?.architecture?.multiCgraColumns ?? 1;
+  const isMultiCgraInDemo = demoMode && multiCgraRows * multiCgraCols > 1;
+  const multiCgraDemoMessage =
+    `Online Demo (512 MB RAM) only supports 1x1 CGRA SVerilog generation (current design is ${multiCgraRows}x${multiCgraCols}). ` +
+    'Please resize Multi-CGRA to 1x1, or run the local Docker image (ghcr.io/tancheng/cgra-flow:local-web-ui) for Multi-CGRA SVerilog.';
+
   const handleGenerate = useCallback(async () => {
     if (!architecture || !projectId) return;
+
+    if (isMultiCgraInDemo) {
+      setStatus('error');
+      setSverilogText(null);
+      setErrorMessage(multiCgraDemoMessage);
+      return;
+    }
 
     // Cancel any previous subscription before starting a new job
     unsubscribeRef.current?.();
@@ -88,7 +102,7 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [architecture, projectId, onSverilogSuccess]);
+  }, [architecture, projectId, onSverilogSuccess, isMultiCgraInDemo, multiCgraDemoMessage]);
 
   useEffect(() => {
     if (autoTriggerKey > 0 && autoTriggerKey !== lastAutoTriggerRef.current && architecture && projectId) {
@@ -98,15 +112,20 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
   }, [autoTriggerKey, architecture, projectId, handleGenerate]);
 
   const isInFlight = status === 'pending' || status === 'running';
-  const canGenerate = !!architecture && !!projectId && !isInFlight;
+  const canGenerate = !!architecture && !!projectId && !isInFlight && !isMultiCgraInDemo;
   const tooltipTitle = !architecture
     ? 'No architecture loaded'
-    : demoMode
-      ? 'Runs low-memory PyMTL3 SVerilog translation on the cloud runner (recommended: 2x2 CGRA)'
-      : '';
+    : isMultiCgraInDemo
+      ? multiCgraDemoMessage
+      : demoMode
+        ? 'Runs low-memory PyMTL3 SVerilog translation on the cloud runner (1x1 CGRA only)'
+        : '';
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      {isMultiCgraInDemo && (
+        <Alert severity="warning">{multiCgraDemoMessage}</Alert>
+      )}
       {/* Generate button */}
       <Tooltip
         title={tooltipTitle}

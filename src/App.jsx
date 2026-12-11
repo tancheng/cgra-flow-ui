@@ -34,15 +34,26 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+const isLocalMode = import.meta.env.VITE_LOCAL_MODE === 'true';
+
 function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <NotificationProvider>
           <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignupPage />} />
+            <Route
+              path="/"
+              element={isLocalMode ? <Navigate to="/workspace/local-default" replace /> : <LandingPage />}
+            />
+            <Route
+              path="/login"
+              element={isLocalMode ? <Navigate to="/workspace/local-default" replace /> : <LoginPage />}
+            />
+            <Route
+              path="/signup"
+              element={isLocalMode ? <Navigate to="/workspace/local-default" replace /> : <SignupPage />}
+            />
             <Route
               path="/dashboard"
               element={

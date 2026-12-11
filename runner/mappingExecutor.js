@@ -1153,6 +1153,14 @@ export async function executeVerilogGenerationJob(job) {
   // OOMs on small-memory servers). Set VERILOG_RUN_SIM=true to opt into full
   // Verilator co-simulation in Docker mode.
   const isDirectMode = RUNNER_EXECUTION_MODE === 'direct';
+  const multiCgraRows = Number(architectureData.architecture?.multiCgraRows ?? 1);
+  const multiCgraCols = Number(architectureData.architecture?.multiCgraColumns ?? 1);
+  if (isDirectMode && multiCgraRows * multiCgraCols > 1) {
+    throw new Error(
+      `Online Demo (512 MB RAM) only supports 1x1 CGRA SVerilog generation (current design is ${multiCgraRows}x${multiCgraCols}). ` +
+      'Please resize Multi-CGRA to 1x1, or run the local Docker image (ghcr.io/tancheng/cgra-flow:local-web-ui) for Multi-CGRA SVerilog.'
+    );
+  }
   const runVerilatorSim = !isDirectMode && process.env.VERILOG_RUN_SIM === 'true';
   const vectorCgraRoot = process.env.VECTORCGRA_ROOT || '/cgra';
   const vectorCgraPython = process.env.VECTORCGRA_PYTHON_PATH || '/cgra/venv/bin/python3';
