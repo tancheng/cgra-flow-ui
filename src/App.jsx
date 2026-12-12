@@ -44,17 +44,13 @@ ProtectedRoute.propTypes = {
 const isLocalMode = import.meta.env.VITE_LOCAL_MODE === 'true';
 
 function App() {
-  // Record one privacy-preserving visit per browser session
+  // Record one coarse country-level visit per browser session
   useEffect(() => {
     if (isLocalMode) return;
     try {
       if (sessionStorage.getItem('cgra_visit_recorded')) return;
       sessionStorage.setItem('cgra_visit_recorded', '1');
-      fetch('/api/visit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: window.location.pathname || '/' })
-      }).catch(() => {});
+      fetch('/api/visit', { method: 'POST' }).catch(() => {});
     } catch {
       // Ignore storage / network errors
     }

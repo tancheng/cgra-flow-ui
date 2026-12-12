@@ -194,6 +194,15 @@ export const localSupabase = {
     signOut: async () => ({ error: null })
   },
   from: (table) => new LocalQueryBuilder(table),
+  rpc: async () => ({
+    data: {
+      total_visits: 0,
+      unique_visitors: 0,
+      countries_count: 0,
+      top_countries: []
+    },
+    error: null
+  }),
   channel: (name) => new LocalChannel(name),
   removeChannel: (ch) => ch?.unsubscribe?.(),
   storage: {
