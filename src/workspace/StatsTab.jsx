@@ -22,12 +22,14 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import PublicIcon from '@mui/icons-material/Public';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import PlaceIcon from '@mui/icons-material/Place';
 import * as d3 from 'd3';
 import { supabase } from '../lib/supabase';
+import { getCountryCentroid } from './countryCentroids';
+import { bindTapOrClick } from './canvas/tapHelper';
 
 const MAP_WIDTH = 920;
 const MAP_HEIGHT = 430;
+const isLocalMode = import.meta.env.VITE_LOCAL_MODE === 'true';
 
 function formatCountryName(code) {
   if (!code || code === 'Unknown') return 'Unknown';
@@ -38,15 +40,6 @@ function formatCountryName(code) {
   } catch {
     return code;
   }
-}
-
-function formatRelativeTime(isoString) {
-  if (!isoString) return '—';
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoString).getTime()) / 1000));
-  if (diffSec < 60) return 'just now';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
 function StatSummaryCard({ icon, label, value, accent }) {
@@ -86,8 +79,9 @@ function StatSummaryCard({ icon, label, value, accent }) {
   );
 }
 
-function VisitorWorldMap({ locations, landGeo }) {
+function VisitorWorldMap({ clusters, landGeo }) {
   const svgRef = useRef(null);
+  const [tappedLabel, setTappedLabel] = useState(null);
 
   useEffect(() => {
     if (!svgRef.current) return undefined;
@@ -105,10 +99,20 @@ function VisitorWorldMap({ locations, landGeo }) {
     const geoPath = d3.geoPath(projection);
     const graticule = d3.geoGraticule10();
 
-    // Glow filter for visitor dots
+    // Soft radial heat-glow gradient + core glow filter
     const defs = svg.append('defs');
+    const radial = defs
+      .append('radialGradient')
+      .attr('id', 'visitor-heat-halo')
+      .attr('cx', '50%')
+      .attr('cy', '50%')
+      .attr('r', '50%');
+    radial.append('stop').attr('offset', '0%').attr('stop-color', '#38bdf8').attr('stop-opacity', 0.48);
+    radial.append('stop').attr('offset', '55%').attr('stop-color', '#38bdf8').attr('stop-opacity', 0.16);
+    radial.append('stop').attr('offset', '100%').attr('stop-color', '#38bdf8').attr('stop-opacity', 0);
+
     const filter = defs.append('filter').attr('id', 'visitor-dot-glow');
-    filter.append('feGaussianBlur').attr('stdDeviation', '2.5').attr('result', 'coloredBlur');
+    filter.append('feGaussianBlur').attr('stdDeviation', '2.2').attr('result', 'coloredBlur');
     const feMerge = filter.append('feMerge');
     feMerge.append('feMergeNode').attr('in', 'coloredBlur');
     feMerge.append('feMergeNode').attr('in', 'SourceGraphic');
@@ -118,7 +122,7 @@ function VisitorWorldMap({ locations, landGeo }) {
     // Zoom & pan
     const zoom = d3
       .zoom()
-      .scaleExtent([1, 10])
+      .scaleExtent([1, 8])
       .on('zoom', (event) => {
         rootG.attr('transform', event.transform);
       });
@@ -129,7 +133,7 @@ function VisitorWorldMap({ locations, landGeo }) {
       .append('path')
       .datum({ type: 'Sphere' })
       .attr('d', geoPath)
-      .attr('fill', 'rgba(15, 23, 42, 0.75)')
+      .attr('fill', 'rgba(15, 23, 42, 0.78)')
       .attr('stroke', 'rgba(56, 189, 248, 0.25)')
       .attr('stroke-width', 1);
 
@@ -153,7 +157,7 @@ function VisitorWorldMap({ locations, landGeo }) {
         .attr('stroke-width', 0.7);
     }
 
-    // Tooltip
+    // Hover tooltip (Country & regional visit count only — never city or timestamp)
     const tooltip = d3
       .select('body')
       .append('div')
@@ -170,58 +174,68 @@ function VisitorWorldMap({ locations, landGeo }) {
       .style('z-index', '10010')
       .style('opacity', 0);
 
-    const maxVisits = Math.max(1, ...locations.map((l) => Number(l.visits) || 1));
-    const radiusScale = d3.scaleSqrt().domain([1, maxVisits]).range([4, 14]);
+    const maxVisits = Math.max(1, ...clusters.map((l) => Number(l.visits) || 1));
+    const haloScale = d3.scaleSqrt().domain([1, maxVisits]).range([14, 32]);
+    const coreScale = d3.scaleSqrt().domain([1, maxVisits]).range([3.5, 8]);
 
     const dotsGroup = rootG.append('g').attr('class', 'visitor-dots');
 
-    locations.forEach((loc) => {
+    clusters.forEach((loc) => {
       const lon = Number(loc.longitude);
       const lat = Number(loc.latitude);
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
       const projected = projection([lon, lat]);
       if (!projected) return;
       const [cx, cy] = projected;
-      const r = radiusScale(Number(loc.visits) || 1);
+      const count = Number(loc.visits) || 1;
+      const haloR = haloScale(count);
+      const coreR = coreScale(count);
+      const label = `${formatCountryName(loc.country)} · ${count.toLocaleString()} ${count === 1 ? 'regional visit' : 'regional visits'}`;
 
-      // Outer halo
-      dotsGroup
+      // Soft regional heat-glow halo (Option A: hover shows Country + regional count only)
+      const halo = dotsGroup
         .append('circle')
         .attr('cx', cx)
         .attr('cy', cy)
-        .attr('r', r + 3)
-        .attr('fill', 'rgba(56, 189, 248, 0.22)')
-        .style('pointer-events', 'none');
-
-      // Core glowing dot
-      dotsGroup
-        .append('circle')
-        .attr('cx', cx)
-        .attr('cy', cy)
-        .attr('r', r)
-        .attr('fill', '#38bdf8')
-        .attr('stroke', '#bae6fd')
-        .attr('stroke-width', 1)
-        .attr('filter', 'url(#visitor-dot-glow)')
+        .attr('r', haloR)
+        .attr('fill', 'url(#visitor-heat-halo)')
         .style('cursor', 'pointer')
         .on('mousemove', (event) => {
-          const place = [loc.city, formatCountryName(loc.country)].filter(Boolean).join(', ');
-          const count = Number(loc.visits) || 1;
           tooltip
             .style('opacity', 1)
-            .text(`${place} — ${count} ${count === 1 ? 'visit' : 'visits'}`)
+            .text(label)
             .style('left', `${event.clientX + 14}px`)
             .style('top', `${event.clientY + 14}px`);
         })
         .on('mouseleave', () => {
           tooltip.style('opacity', 0);
         });
+
+      bindTapOrClick(halo, (event) => {
+        event.stopPropagation();
+        setTappedLabel((prev) => (prev === label ? null : label));
+      });
+
+      // Core glowing dot
+      dotsGroup
+        .append('circle')
+        .attr('cx', cx)
+        .attr('cy', cy)
+        .attr('r', coreR)
+        .attr('fill', '#38bdf8')
+        .attr('fill-opacity', 0.9)
+        .attr('stroke', '#bae6fd')
+        .attr('stroke-width', 1)
+        .attr('filter', 'url(#visitor-dot-glow)')
+        .style('pointer-events', 'none');
     });
+
+    svg.on('click', () => setTappedLabel(null));
 
     return () => {
       tooltip.remove();
     };
-  }, [locations, landGeo]);
+  }, [clusters, landGeo]);
 
   return (
     <Box
@@ -238,23 +252,47 @@ function VisitorWorldMap({ locations, landGeo }) {
         ref={svgRef}
         viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
         width="100%"
-        style={{ display: 'block', maxHeight: 460 }}
+        style={{
+          display: 'block',
+          maxHeight: 460,
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitTapHighlightColor: 'transparent'
+        }}
       />
-      {locations.length === 0 && (
+      {tappedLabel ? (
+        <Chip
+          size="small"
+          label={tappedLabel}
+          onDelete={() => setTappedLabel(null)}
+          sx={{
+            position: 'absolute',
+            bottom: 10,
+            left: 12,
+            bgcolor: 'rgba(15, 23, 42, 0.92)',
+            border: '1px solid rgba(56, 189, 248, 0.45)',
+            color: '#f8fafc'
+          }}
+        />
+      ) : (
         <Typography
           variant="caption"
           sx={{
             position: 'absolute',
-            bottom: 12,
-            right: 16,
+            bottom: 10,
+            left: 12,
             color: 'text.secondary',
-            bgcolor: 'rgba(15, 23, 42, 0.8)',
+            bgcolor: 'rgba(15, 23, 42, 0.82)',
+            border: '1px solid rgba(148, 163, 184, 0.18)',
             px: 1.2,
             py: 0.4,
-            borderRadius: 1
+            borderRadius: 1,
+            pointerEvents: 'none'
           }}
         >
-          Waiting for geolocation data from incoming Vercel visits…
+          {isLocalMode
+            ? 'Offline Local Mode — no visitor telemetry is sent or collected.'
+            : 'Coarse regional heat clusters (~200–300 km quantized area) · No city or IP exposed'}
         </Typography>
       )}
     </Box>
@@ -269,10 +307,9 @@ StatSummaryCard.propTypes = {
 };
 
 VisitorWorldMap.propTypes = {
-  locations: PropTypes.arrayOf(
+  clusters: PropTypes.arrayOf(
     PropTypes.shape({
       country: PropTypes.string,
-      city: PropTypes.string,
       latitude: PropTypes.number,
       longitude: PropTypes.number,
       visits: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
@@ -330,20 +367,69 @@ function StatsTab() {
   const totalVisits = Number(stats?.total_visits) || 0;
   const uniqueVisitors = Number(stats?.unique_visitors) || 0;
   const countriesCount = Number(stats?.countries_count) || 0;
-  const locations = useMemo(() => (Array.isArray(stats?.locations) ? stats.locations : []), [stats]);
-  const topCountries = useMemo(() => (Array.isArray(stats?.top_countries) ? stats.top_countries : []), [stats]);
-  const recentVisits = useMemo(() => (Array.isArray(stats?.recent_visits) ? stats.recent_visits : []), [stats]);
+  const rawLocations = useMemo(
+    () => (Array.isArray(stats?.locations) ? stats.locations : []),
+    [stats]
+  );
+  const topCountries = useMemo(
+    () => (Array.isArray(stats?.top_countries) ? stats.top_countries : []),
+    [stats]
+  );
+
+  // Quantize any locations on the client to 2-degree regional buckets as well,
+  // and fall back to country centroid if a country had visits without lat/lon headers.
+  const clusters = useMemo(() => {
+    const bucketMap = new Map();
+    const mappedCountries = new Set();
+
+    rawLocations.forEach((loc) => {
+      const lat = Number(loc.latitude);
+      const lon = Number(loc.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const country = loc.country || 'Unknown';
+      const qLat = Math.round(lat / 2) * 2;
+      const qLon = Math.round(lon / 2) * 2;
+      const key = `${country}:${qLat}:${qLon}`;
+      const prev = bucketMap.get(key);
+      const count = Number(loc.visits) || 1;
+      mappedCountries.add(country);
+      if (prev) {
+        prev.visits += count;
+      } else {
+        bucketMap.set(key, {
+          country,
+          latitude: qLat,
+          longitude: qLon,
+          visits: count
+        });
+      }
+    });
+
+    topCountries.forEach((row) => {
+      if (!row?.country || mappedCountries.has(row.country)) return;
+      const centroid = getCountryCentroid(row.country);
+      if (!centroid) return;
+      bucketMap.set(`${row.country}:centroid`, {
+        country: row.country,
+        latitude: centroid[0],
+        longitude: centroid[1],
+        visits: Number(row.visits) || 1
+      });
+    });
+
+    return Array.from(bucketMap.values());
+  }, [rawLocations, topCountries]);
 
   return (
     <Box
       sx={{
         height: '100%',
         overflow: 'auto',
-        p: 2.5,
+        p: { xs: 1.5, md: 2.5 },
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
-        gap: 2.5
+        gap: { xs: 2, md: 2.5 }
       }}
     >
       {/* Header */}
@@ -353,7 +439,7 @@ function StatsTab() {
             Visitor Statistics &amp; Global Footprint
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            Privacy-preserving analytics — coarse city/country coordinates from Vercel Edge headers; raw IPs are never stored.
+            Regional footprint &amp; country-level summary — individual cities and visit timestamps are never publicly displayed.
           </Typography>
         </Box>
         <Button
@@ -367,20 +453,27 @@ function StatsTab() {
         </Button>
       </Box>
 
+      {isLocalMode && (
+        <Alert severity="info">
+          Running in Local Offline Mode — no usage or geolocation data leaves your machine.
+        </Alert>
+      )}
+
       {needsMigration && (
         <Alert severity="warning">
           The <code>site_visits</code> table and <code>get_visitor_stats()</code> RPC have not been initialized in Supabase yet. Run{' '}
-          <code>supabase/migrations/20261210000001_create_site_visits_table.sql</code> in the Supabase SQL Editor, then click Refresh.
+          <code>supabase/migrations/20261210000001_create_site_visits_table.sql</code> and{' '}
+          <code>supabase/migrations/20261211000001_coarse_regional_visitor_stats.sql</code> in the Supabase SQL Editor, then click Refresh.
         </Alert>
       )}
 
       {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 
-      {/* Summary KPI cards */}
+      {/* 3 Aggregate KPI cards (No "Mapped Cities" card) */}
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' },
+          gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
           gap: 2
         }}
       >
@@ -400,140 +493,80 @@ function StatsTab() {
           icon={<PublicIcon />}
           label="Countries / Regions"
           value={countriesCount.toLocaleString()}
-          accent="#a78bfa"
-        />
-        <StatSummaryCard
-          icon={<PlaceIcon />}
-          label="Mapped Cities"
-          value={locations.length.toLocaleString()}
           accent="#f59e0b"
         />
       </Box>
 
-      {/* World map with visitor dots */}
-      <VisitorWorldMap locations={locations} landGeo={landGeo} />
+      {/* World map with soft regional heat-glow clusters */}
+      <VisitorWorldMap clusters={clusters} landGeo={landGeo} />
 
-      {/* Breakdown tables */}
-      <Box
+      {/* Single Clean Aggregate Breakdown Table (No "Recent Visits / When / City" table) */}
+      <Paper
         sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
-          gap: 2
+          p: 2,
+          bgcolor: 'rgba(15, 23, 42, 0.55)',
+          border: '1px solid rgba(148, 163, 184, 0.18)',
+          borderRadius: 2
         }}
       >
-        {/* Top Countries */}
-        <Paper
-          sx={{
-            p: 2,
-            bgcolor: 'rgba(15, 23, 42, 0.55)',
-            border: '1px solid rgba(148, 163, 184, 0.18)',
-            borderRadius: 2
-          }}
-        >
-          <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>
-            Top Countries / Regions
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>
+          Top Countries / Regions
+        </Typography>
+        {topCountries.length === 0 ? (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            No visits recorded yet.
           </Typography>
-          {topCountries.length === 0 ? (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              No visits recorded yet.
-            </Typography>
-          ) : (
-            <TableContainer>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Country / Region</TableCell>
-                    <TableCell align="right">Visits</TableCell>
-                    <TableCell align="right">Unique</TableCell>
-                    <TableCell sx={{ width: 110 }}>Share</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {topCountries.map((row) => {
-                    const share = totalVisits > 0 ? Math.round((Number(row.visits) / totalVisits) * 100) : 0;
-                    return (
-                      <TableRow key={row.country}>
-                        <TableCell>{formatCountryName(row.country)}</TableCell>
-                        <TableCell align="right">{Number(row.visits).toLocaleString()}</TableCell>
-                        <TableCell align="right">{Number(row.unique_visitors).toLocaleString()}</TableCell>
-                        <TableCell>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <LinearProgress
-                              variant="determinate"
-                              value={share}
-                              sx={{ flex: 1, height: 6, borderRadius: 3 }}
-                            />
-                            <Typography variant="caption" sx={{ minWidth: 30, textAlign: 'right' }}>
-                              {share}%
-                            </Typography>
-                          </Box>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </Paper>
-
-        {/* Recent Visits */}
-        <Paper
-          sx={{
-            p: 2,
-            bgcolor: 'rgba(15, 23, 42, 0.55)',
-            border: '1px solid rgba(148, 163, 184, 0.18)',
-            borderRadius: 2
-          }}
-        >
-          <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>
-            Recent Visits
-          </Typography>
-          {recentVisits.length === 0 ? (
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              No visits recorded yet.
-            </Typography>
-          ) : (
-            <TableContainer>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Location</TableCell>
-                    <TableCell align="right">When</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {recentVisits.map((v, idx) => {
-                    const place = [v.city, v.region, formatCountryName(v.country)]
-                      .filter(Boolean)
-                      .join(', ');
-                    return (
-                      <TableRow key={`${v.created_at}-${idx}`}>
-                        <TableCell>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <Chip
-                              size="small"
-                              label={v.country || '??'}
-                              variant="outlined"
-                              sx={{ height: 20, fontSize: '0.7rem' }}
-                            />
-                            <Typography variant="body2" noWrap>
-                              {place || 'Unknown'}
-                            </Typography>
-                          </Box>
-                        </TableCell>
-                        <TableCell align="right" sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
-                          {formatRelativeTime(v.created_at)}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </Paper>
-      </Box>
+        ) : (
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Country / Region</TableCell>
+                  <TableCell align="right">Visits</TableCell>
+                  <TableCell align="right">Unique</TableCell>
+                  <TableCell sx={{ width: { xs: 100, sm: 160 } }}>Share</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {topCountries.map((row) => {
+                  const share = totalVisits > 0 ? Math.round((Number(row.visits) / totalVisits) * 100) : 0;
+                  return (
+                    <TableRow key={row.country}>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Chip
+                            size="small"
+                            label={row.country === 'Unknown' ? '??' : row.country}
+                            variant="outlined"
+                            sx={{ height: 20, fontSize: '0.7rem' }}
+                          />
+                          <Typography variant="body2">
+                            {formatCountryName(row.country)}
+                          </Typography>
+                        </Box>
+                      </TableCell>
+                      <TableCell align="right">{Number(row.visits).toLocaleString()}</TableCell>
+                      <TableCell align="right">{Number(row.unique_visitors).toLocaleString()}</TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <LinearProgress
+                            variant="determinate"
+                            value={share}
+                            sx={{ flex: 1, height: 6, borderRadius: 3 }}
+                          />
+                          <Typography variant="caption" sx={{ minWidth: 32, textAlign: 'right' }}>
+                            {share}%
+                          </Typography>
+                        </Box>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Paper>
     </Box>
   );
 }
