@@ -199,6 +199,7 @@ export const localSupabase = {
       total_visits: 0,
       unique_visitors: 0,
       countries_count: 0,
+      locations: [],
       top_countries: []
     },
     error: null

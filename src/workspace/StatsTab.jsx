@@ -79,9 +79,9 @@ function StatSummaryCard({ icon, label, value, accent }) {
   );
 }
 
-function VisitorWorldMap({ countryPoints, landGeo }) {
+function VisitorWorldMap({ clusters, landGeo }) {
   const svgRef = useRef(null);
-  const [selectedCountry, setSelectedCountry] = useState(null);
+  const [tappedLabel, setTappedLabel] = useState(null);
 
   useEffect(() => {
     if (!svgRef.current) return undefined;
@@ -99,10 +99,20 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
     const geoPath = d3.geoPath(projection);
     const graticule = d3.geoGraticule10();
 
-    // Glow filter for country bubbles
+    // Soft radial heat-glow gradient + core glow filter
     const defs = svg.append('defs');
+    const radial = defs
+      .append('radialGradient')
+      .attr('id', 'visitor-heat-halo')
+      .attr('cx', '50%')
+      .attr('cy', '50%')
+      .attr('r', '50%');
+    radial.append('stop').attr('offset', '0%').attr('stop-color', '#38bdf8').attr('stop-opacity', 0.48);
+    radial.append('stop').attr('offset', '55%').attr('stop-color', '#38bdf8').attr('stop-opacity', 0.16);
+    radial.append('stop').attr('offset', '100%').attr('stop-color', '#38bdf8').attr('stop-opacity', 0);
+
     const filter = defs.append('filter').attr('id', 'visitor-dot-glow');
-    filter.append('feGaussianBlur').attr('stdDeviation', '2.5').attr('result', 'coloredBlur');
+    filter.append('feGaussianBlur').attr('stdDeviation', '2.2').attr('result', 'coloredBlur');
     const feMerge = filter.append('feMerge');
     feMerge.append('feMergeNode').attr('in', 'coloredBlur');
     feMerge.append('feMergeNode').attr('in', 'SourceGraphic');
@@ -123,7 +133,7 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
       .append('path')
       .datum({ type: 'Sphere' })
       .attr('d', geoPath)
-      .attr('fill', 'rgba(15, 23, 42, 0.75)')
+      .attr('fill', 'rgba(15, 23, 42, 0.78)')
       .attr('stroke', 'rgba(56, 189, 248, 0.25)')
       .attr('stroke-width', 1);
 
@@ -147,7 +157,7 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
         .attr('stroke-width', 0.7);
     }
 
-    // Hover tooltip (desktop)
+    // Hover tooltip (Country & regional visit count only — never city or timestamp)
     const tooltip = d3
       .select('body')
       .append('div')
@@ -164,39 +174,31 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
       .style('z-index', '10010')
       .style('opacity', 0);
 
-    const maxVisits = Math.max(1, ...countryPoints.map((c) => Number(c.visits) || 1));
-    const radiusScale = d3.scaleSqrt().domain([1, maxVisits]).range([5, 18]);
+    const maxVisits = Math.max(1, ...clusters.map((l) => Number(l.visits) || 1));
+    const haloScale = d3.scaleSqrt().domain([1, maxVisits]).range([14, 32]);
+    const coreScale = d3.scaleSqrt().domain([1, maxVisits]).range([3.5, 8]);
 
     const dotsGroup = rootG.append('g').attr('class', 'visitor-dots');
 
-    countryPoints.forEach((entry) => {
-      const projected = projection([entry.longitude, entry.latitude]);
+    clusters.forEach((loc) => {
+      const lon = Number(loc.longitude);
+      const lat = Number(loc.latitude);
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+      const projected = projection([lon, lat]);
       if (!projected) return;
       const [cx, cy] = projected;
-      const count = Number(entry.visits) || 1;
-      const unique = Number(entry.unique_visitors) || 1;
-      const r = radiusScale(count);
-      const label = `${formatCountryName(entry.country)} — ${count.toLocaleString()} ${count === 1 ? 'visit' : 'visits'} (${unique.toLocaleString()} unique)`;
+      const count = Number(loc.visits) || 1;
+      const haloR = haloScale(count);
+      const coreR = coreScale(count);
+      const label = `${formatCountryName(loc.country)} · ${count.toLocaleString()} ${count === 1 ? 'regional visit' : 'regional visits'}`;
 
-      // Outer halo
-      dotsGroup
+      // Soft regional heat-glow halo (Option A: hover shows Country + regional count only)
+      const halo = dotsGroup
         .append('circle')
         .attr('cx', cx)
         .attr('cy', cy)
-        .attr('r', r + 4)
-        .attr('fill', 'rgba(56, 189, 248, 0.2)')
-        .style('pointer-events', 'none');
-
-      // Core glowing country bubble
-      const dot = dotsGroup
-        .append('circle')
-        .attr('cx', cx)
-        .attr('cy', cy)
-        .attr('r', r)
-        .attr('fill', '#38bdf8')
-        .attr('stroke', '#bae6fd')
-        .attr('stroke-width', 1.2)
-        .attr('filter', 'url(#visitor-dot-glow)')
+        .attr('r', haloR)
+        .attr('fill', 'url(#visitor-heat-halo)')
         .style('cursor', 'pointer')
         .on('mousemove', (event) => {
           tooltip
@@ -209,18 +211,31 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
           tooltip.style('opacity', 0);
         });
 
-      bindTapOrClick(dot, (event) => {
+      bindTapOrClick(halo, (event) => {
         event.stopPropagation();
-        setSelectedCountry((prev) => (prev?.country === entry.country ? null : { ...entry, label }));
+        setTappedLabel((prev) => (prev === label ? null : label));
       });
+
+      // Core glowing dot
+      dotsGroup
+        .append('circle')
+        .attr('cx', cx)
+        .attr('cy', cy)
+        .attr('r', coreR)
+        .attr('fill', '#38bdf8')
+        .attr('fill-opacity', 0.9)
+        .attr('stroke', '#bae6fd')
+        .attr('stroke-width', 1)
+        .attr('filter', 'url(#visitor-dot-glow)')
+        .style('pointer-events', 'none');
     });
 
-    svg.on('click', () => setSelectedCountry(null));
+    svg.on('click', () => setTappedLabel(null));
 
     return () => {
       tooltip.remove();
     };
-  }, [countryPoints, landGeo]);
+  }, [clusters, landGeo]);
 
   return (
     <Box
@@ -245,11 +260,11 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
           WebkitTapHighlightColor: 'transparent'
         }}
       />
-      {selectedCountry && (
+      {tappedLabel ? (
         <Chip
           size="small"
-          label={selectedCountry.label}
-          onDelete={() => setSelectedCountry(null)}
+          label={tappedLabel}
+          onDelete={() => setTappedLabel(null)}
           sx={{
             position: 'absolute',
             bottom: 10,
@@ -259,24 +274,25 @@ function VisitorWorldMap({ countryPoints, landGeo }) {
             color: '#f8fafc'
           }}
         />
-      )}
-      {countryPoints.length === 0 && (
+      ) : (
         <Typography
           variant="caption"
           sx={{
             position: 'absolute',
-            bottom: 12,
-            right: 16,
+            bottom: 10,
+            left: 12,
             color: 'text.secondary',
-            bgcolor: 'rgba(15, 23, 42, 0.8)',
+            bgcolor: 'rgba(15, 23, 42, 0.82)',
+            border: '1px solid rgba(148, 163, 184, 0.18)',
             px: 1.2,
             py: 0.4,
-            borderRadius: 1
+            borderRadius: 1,
+            pointerEvents: 'none'
           }}
         >
           {isLocalMode
             ? 'Offline Local Mode — no visitor telemetry is sent or collected.'
-            : 'Waiting for aggregate country data from incoming visits…'}
+            : 'Coarse regional heat clusters (~200–300 km quantized area) · No city or IP exposed'}
         </Typography>
       )}
     </Box>
@@ -291,13 +307,12 @@ StatSummaryCard.propTypes = {
 };
 
 VisitorWorldMap.propTypes = {
-  countryPoints: PropTypes.arrayOf(
+  clusters: PropTypes.arrayOf(
     PropTypes.shape({
       country: PropTypes.string,
       latitude: PropTypes.number,
       longitude: PropTypes.number,
-      visits: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
-      unique_visitors: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
+      visits: PropTypes.oneOfType([PropTypes.number, PropTypes.string])
     })
   ).isRequired,
   landGeo: PropTypes.object
@@ -352,27 +367,58 @@ function StatsTab() {
   const totalVisits = Number(stats?.total_visits) || 0;
   const uniqueVisitors = Number(stats?.unique_visitors) || 0;
   const countriesCount = Number(stats?.countries_count) || 0;
+  const rawLocations = useMemo(
+    () => (Array.isArray(stats?.locations) ? stats.locations : []),
+    [stats]
+  );
   const topCountries = useMemo(
     () => (Array.isArray(stats?.top_countries) ? stats.top_countries : []),
     [stats]
   );
 
-  // Plot strictly 1 aggregate bubble per country/region at its canonical geographic center
-  const countryPoints = useMemo(() => {
-    return topCountries
-      .map((row) => {
-        const centroid = getCountryCentroid(row.country);
-        if (!centroid) return null;
-        return {
-          country: row.country,
-          latitude: centroid[0],
-          longitude: centroid[1],
-          visits: Number(row.visits) || 0,
-          unique_visitors: Number(row.unique_visitors) || 0
-        };
-      })
-      .filter(Boolean);
-  }, [topCountries]);
+  // Quantize any locations on the client to 2-degree regional buckets as well,
+  // and fall back to country centroid if a country had visits without lat/lon headers.
+  const clusters = useMemo(() => {
+    const bucketMap = new Map();
+    const mappedCountries = new Set();
+
+    rawLocations.forEach((loc) => {
+      const lat = Number(loc.latitude);
+      const lon = Number(loc.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const country = loc.country || 'Unknown';
+      const qLat = Math.round(lat / 2) * 2;
+      const qLon = Math.round(lon / 2) * 2;
+      const key = `${country}:${qLat}:${qLon}`;
+      const prev = bucketMap.get(key);
+      const count = Number(loc.visits) || 1;
+      mappedCountries.add(country);
+      if (prev) {
+        prev.visits += count;
+      } else {
+        bucketMap.set(key, {
+          country,
+          latitude: qLat,
+          longitude: qLon,
+          visits: count
+        });
+      }
+    });
+
+    topCountries.forEach((row) => {
+      if (!row?.country || mappedCountries.has(row.country)) return;
+      const centroid = getCountryCentroid(row.country);
+      if (!centroid) return;
+      bucketMap.set(`${row.country}:centroid`, {
+        country: row.country,
+        latitude: centroid[0],
+        longitude: centroid[1],
+        visits: Number(row.visits) || 1
+      });
+    });
+
+    return Array.from(bucketMap.values());
+  }, [rawLocations, topCountries]);
 
   return (
     <Box
@@ -390,10 +436,10 @@ function StatsTab() {
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
         <Box>
           <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            Global Community Footprint
+            Visitor Statistics &amp; Global Footprint
           </Typography>
           <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-            Aggregate country-level counts only — no IP addresses, cities, coordinates, or visit timestamps are recorded.
+            Regional footprint &amp; country-level summary — individual cities and visit timestamps are never publicly displayed.
           </Typography>
         </Box>
         <Button
@@ -416,13 +462,14 @@ function StatsTab() {
       {needsMigration && (
         <Alert severity="warning">
           The <code>site_visits</code> table and <code>get_visitor_stats()</code> RPC have not been initialized in Supabase yet. Run{' '}
-          <code>supabase/migrations/20261211000001_country_only_visitor_stats.sql</code> in the Supabase SQL Editor, then click Refresh.
+          <code>supabase/migrations/20261210000001_create_site_visits_table.sql</code> and{' '}
+          <code>supabase/migrations/20261211000001_coarse_regional_visitor_stats.sql</code> in the Supabase SQL Editor, then click Refresh.
         </Alert>
       )}
 
       {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
 
-      {/* Summary KPI cards (aggregate only) */}
+      {/* 3 Aggregate KPI cards (No "Mapped Cities" card) */}
       <Box
         sx={{
           display: 'grid',
@@ -450,10 +497,10 @@ function StatsTab() {
         />
       </Box>
 
-      {/* World map with 1 aggregate bubble per country */}
-      <VisitorWorldMap countryPoints={countryPoints} landGeo={landGeo} />
+      {/* World map with soft regional heat-glow clusters */}
+      <VisitorWorldMap clusters={clusters} landGeo={landGeo} />
 
-      {/* Aggregate Country/Region Breakdown (no per-visitor feed, no cities, no timestamps) */}
+      {/* Single Clean Aggregate Breakdown Table (No "Recent Visits / When / City" table) */}
       <Paper
         sx={{
           p: 2,
@@ -463,7 +510,7 @@ function StatsTab() {
         }}
       >
         <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5 }}>
-          Visits by Country / Region
+          Top Countries / Regions
         </Typography>
         {topCountries.length === 0 ? (
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
