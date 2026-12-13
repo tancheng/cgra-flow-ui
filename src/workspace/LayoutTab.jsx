@@ -6,6 +6,7 @@ import {
   AccordionSummary,
   Alert,
   Box,
+  Chip,
   Divider,
   Grid,
   LinearProgress,
@@ -36,6 +37,19 @@ const LAYOUT_VIEW_TABS = [
   { key: 'placement',  label: 'Placement' },
   { key: 'ir_drop',    label: 'IR Drop' },
 ];
+
+const SAMPLE_LAYOUT_IMAGES = {
+  all:        '/sample-layout/final_all.webp',
+  routing:    '/sample-layout/final_routing.webp',
+  congestion: '/sample-layout/final_congestion.webp',
+  clocks:     '/sample-layout/final_clocks.webp',
+  placement:  '/sample-layout/final_placement.webp',
+};
+
+const SAMPLE_LAYOUT_SPEC =
+  'Reference spec: 2×2 single CGRA · 16-bit integer (add + mem, 4 regs/bank, 4-entry ctrl mem) · ' +
+  'nangate45 · 127,634 instances · 258,321 µm² (42% util) · 0 DRC / 0 timing violations · 5.64 GB peak RAM ' +
+  '(Yosys slang + OpenROAD). Run locally with Docker to generate layouts for your own architecture.';
 
 function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   const [sdcPath, setSdcPath] = useState('');
@@ -306,21 +320,34 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
             )}
           </Paper>
 
-          {jobStatus === 'success' && (imageUrl || Object.keys(layoutImages).length > 0) && (() => {
-            const availableTabs = LAYOUT_VIEW_TABS.filter((t) => layoutImages[t.key]);
-            const currentKey = layoutImages[activeView] ? activeView : (availableTabs[0]?.key || 'all');
-            const currentSrc = layoutImages[currentKey] || imageUrl;
+          {((jobStatus === 'success' && (imageUrl || Object.keys(layoutImages).length > 0)) || demoMode) && (() => {
+            const isSample = demoMode && jobStatus !== 'success';
+            const displayImages = isSample ? SAMPLE_LAYOUT_IMAGES : layoutImages;
+            const availableTabs = LAYOUT_VIEW_TABS.filter((t) => displayImages[t.key]);
+            const currentKey = displayImages[activeView] ? activeView : (availableTabs[0]?.key || 'all');
+            const currentSrc = displayImages[currentKey] || (isSample ? null : imageUrl);
             const currentLabel = LAYOUT_VIEW_TABS.find((t) => t.key === currentKey)?.label || 'Layout result';
             return (
               <Box sx={{ mt: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, mb: 1 }}>
-                  <Typography variant="h6">Layout Result</Typography>
-                  {timeCost !== null && (
-                    <Typography variant="caption" color="text.secondary">
-                      Completed in {formatElapsed(Math.round(timeCost))}
-                    </Typography>
+                <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 0.75 }}>
+                  <Typography variant="h6">
+                    {isSample ? 'Sample Reference Layout' : 'Layout Result'}
+                  </Typography>
+                  {isSample ? (
+                    <Chip label="Online Demo Preview" size="small" color="info" variant="outlined" />
+                  ) : (
+                    timeCost !== null && (
+                      <Typography variant="caption" color="text.secondary">
+                        Completed in {formatElapsed(Math.round(timeCost))}
+                      </Typography>
+                    )
                   )}
                 </Box>
+                {isSample && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.25 }}>
+                    {SAMPLE_LAYOUT_SPEC}
+                  </Typography>
+                )}
                 {availableTabs.length > 1 && (
                   <Tabs
                     value={currentKey}
