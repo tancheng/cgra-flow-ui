@@ -16,6 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import {
   submitSynthesisJob,
   subscribeToJob,
@@ -41,6 +42,24 @@ function MetricValue({ value, unit }) {
 MetricValue.propTypes = {
   value: PropTypes.number,
   unit: PropTypes.string,
+};
+
+function MetricLabel({ label, tooltip }) {
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+      <Typography variant="body2">{label}</Typography>
+      <Tooltip title={tooltip} placement="right" arrow>
+        <HelpOutlineIcon
+          sx={{ fontSize: 15, color: 'text.secondary', cursor: 'help', opacity: 0.8 }}
+        />
+      </Tooltip>
+    </Box>
+  );
+}
+
+MetricLabel.propTypes = {
+  label: PropTypes.string.isRequired,
+  tooltip: PropTypes.string.isRequired,
 };
 
 function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
@@ -273,31 +292,36 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
               {/* Tiles area */}
               <TableRow hover>
                 <TableCell>
-                  <Typography variant="body2">Tiles area</Typography>
+                  <MetricLabel
+                    label="Tiles area"
+                    tooltip="CGRA logic area synthesized and reported by Yosys (via mflowgen stats.txt)."
+                  />
                 </TableCell>
                 <TableCell align="right">
                   <MetricValue value={result?.tileArea} unit="mm²" />
                 </TableCell>
               </TableRow>
 
-              {/* Tiles power — always '–' (Yosys cannot estimate dynamic power) */}
+              {/* Tiles power */}
               <TableRow hover>
                 <TableCell>
-                  <Tooltip title="Yosys does not provide dynamic power estimation" placement="left">
-                    <Typography variant="body2" sx={{ cursor: 'help', textDecoration: 'underline dotted' }}>
-                      Tiles power
-                    </Typography>
-                  </Tooltip>
+                  <MetricLabel
+                    label="Tiles power"
+                    tooltip="Gate-level CGRA logic power (internal + switching + leakage) estimated by OpenSTA (report_power, 0.2 toggle activity) on the Yosys-synthesized netlist."
+                  />
                 </TableCell>
                 <TableCell align="right">
-                  <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>–</Typography>
+                  <MetricValue value={result?.tilePower} unit="mW" />
                 </TableCell>
               </TableRow>
 
               {/* SPM area */}
               <TableRow hover>
                 <TableCell>
-                  <Typography variant="body2">SPM area</Typography>
+                  <MetricLabel
+                    label="SPM area"
+                    tooltip="Data Scratchpad Memory (SRAM) area estimated by CACTI from configured SRAM banks and read/write ports."
+                  />
                 </TableCell>
                 <TableCell align="right">
                   <MetricValue value={result?.spmArea} unit="mm²" />
@@ -307,7 +331,10 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
               {/* SPM power */}
               <TableRow hover>
                 <TableCell>
-                  <Typography variant="body2">SPM power</Typography>
+                  <MetricLabel
+                    label="SPM power"
+                    tooltip="Data Scratchpad Memory (SRAM) power estimated by CACTI from configured SRAM banks and read/write ports."
+                  />
                 </TableCell>
                 <TableCell align="right">
                   <MetricValue value={result?.spmPower} unit="mW" />

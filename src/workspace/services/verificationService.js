@@ -110,9 +110,10 @@ export async function submitSynthesisJob(projectId) {
  * @param {string} projectId - The project ID
  * @param {string|null} sdcContent - Optional constraint.sdc file content
  * @param {string|null} mkContent  - Optional config.mk file content
+ * @param {string|null} platform   - Optional OpenROAD PDK platform (e.g. 'nangate45', 'asap7')
  * @returns {Promise<string>} The new job's ID
  */
-export async function submitLayoutJob(projectId, sdcContent = null, mkContent = null) {
+export async function submitLayoutJob(projectId, sdcContent = null, mkContent = null, platform = null) {
   const {
     data: { user }
   } = await supabase.auth.getUser();
@@ -127,6 +128,7 @@ export async function submitLayoutJob(projectId, sdcContent = null, mkContent = 
       info: {
         ...(sdcContent ? { sdcContent } : {}),
         ...(mkContent  ? { mkContent  } : {}),
+        ...(platform   ? { platform   } : {}),
       }
     })
     .select()

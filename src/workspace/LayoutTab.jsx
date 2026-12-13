@@ -19,6 +19,8 @@ import {
   Paper,
   InputAdornment,
   IconButton,
+  Tab,
+  Tabs,
   Tooltip,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -26,17 +28,28 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ReportPanel from './verification/ReportPanel';
 import { submitLayoutJob, subscribeToJob } from './services/verificationService';
 
+const LAYOUT_VIEW_TABS = [
+  { key: 'all',        label: 'Full Layout' },
+  { key: 'routing',    label: 'Routing' },
+  { key: 'congestion', label: 'Congestion' },
+  { key: 'clocks',     label: 'Clock Tree' },
+  { key: 'placement',  label: 'Placement' },
+  { key: 'ir_drop',    label: 'IR Drop' },
+];
+
 function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   const [sdcPath, setSdcPath] = useState('');
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
   const [mkFile, setMkFile] = useState(null);
-  const [process, setProcess] = useState('asap7');
+  const [process, setProcess] = useState('nangate45');
   const [jobId, setJobId] = useState(null);
   const [jobStatus, setJobStatus] = useState(null);
   const [jobProgress, setJobProgress] = useState(0);
   const [jobStage, setJobStage] = useState('');
   const [imageUrl, setImageUrl] = useState(null);
+  const [layoutImages, setLayoutImages] = useState({});
+  const [activeView, setActiveView] = useState('all');
   const [jobError, setJobError] = useState(null);
   const [jobLog, setJobLog] = useState(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -59,6 +72,8 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
     setJobProgress(0);
     setJobStage('');
     setImageUrl(null);
+    setLayoutImages({});
+    setActiveView('all');
     setJobError(null);
     setJobLog(null);
     setElapsedSec(0);
@@ -67,7 +82,7 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
     try {
       const sdcContent = sdcFile ? await sdcFile.text() : null;
       const mkContent  = mkFile  ? await mkFile.text()  : null;
-      const id = await submitLayoutJob(projectId, sdcContent, mkContent);
+      const id = await submitLayoutJob(projectId, sdcContent, mkContent, process);
       setJobId(id);
     } catch (err) {
       setJobStatus('failed');
@@ -97,6 +112,11 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
         if (update.result.progress !== undefined) setJobProgress(update.result.progress);
         if (update.result.stage   !== undefined) setJobStage(update.result.stage);
         if (update.result.imageUrl)              setImageUrl(update.result.imageUrl);
+        if (update.result.images && typeof update.result.images === 'object') {
+          setLayoutImages(update.result.images);
+          const firstKey = LAYOUT_VIEW_TABS.find((t) => update.result.images[t.key])?.key;
+          if (firstKey) setActiveView(firstKey);
+        }
         if (update.result.timeCost !== undefined) setTimeCost(update.result.timeCost);
         if (update.result.log)                   setJobLog(update.result.log);
       }
@@ -286,24 +306,45 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
             )}
           </Paper>
 
-          {jobStatus === 'success' && imageUrl && (
-            <Box sx={{ mt: 2 }}>
-              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, mb: 1 }}>
-                <Typography variant="h6">Layout Result</Typography>
-                {timeCost !== null && (
-                  <Typography variant="caption" color="text.secondary">
-                    Completed in {formatElapsed(Math.round(timeCost))}
-                  </Typography>
+          {jobStatus === 'success' && (imageUrl || Object.keys(layoutImages).length > 0) && (() => {
+            const availableTabs = LAYOUT_VIEW_TABS.filter((t) => layoutImages[t.key]);
+            const currentKey = layoutImages[activeView] ? activeView : (availableTabs[0]?.key || 'all');
+            const currentSrc = layoutImages[currentKey] || imageUrl;
+            const currentLabel = LAYOUT_VIEW_TABS.find((t) => t.key === currentKey)?.label || 'Layout result';
+            return (
+              <Box sx={{ mt: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, mb: 1 }}>
+                  <Typography variant="h6">Layout Result</Typography>
+                  {timeCost !== null && (
+                    <Typography variant="caption" color="text.secondary">
+                      Completed in {formatElapsed(Math.round(timeCost))}
+                    </Typography>
+                  )}
+                </Box>
+                {availableTabs.length > 1 && (
+                  <Tabs
+                    value={currentKey}
+                    onChange={(_, val) => setActiveView(val)}
+                    variant="scrollable"
+                    scrollButtons="auto"
+                    sx={{ mb: 1.5, borderBottom: 1, borderColor: 'divider', minHeight: 36 }}
+                  >
+                    {availableTabs.map((t) => (
+                      <Tab key={t.key} value={t.key} label={t.label} sx={{ minHeight: 36, py: 0.5, textTransform: 'none' }} />
+                    ))}
+                  </Tabs>
+                )}
+                {currentSrc && (
+                  <Box
+                    component="img"
+                    src={currentSrc}
+                    alt={currentLabel}
+                    sx={{ width: '100%', maxWidth: 800, display: 'block', borderRadius: 1 }}
+                  />
                 )}
               </Box>
-              <Box
-                component="img"
-                src={imageUrl}
-                alt="Layout result"
-                sx={{ width: '100%', maxWidth: 800, display: 'block', borderRadius: 1 }}
-              />
-            </Box>
-          )}
+            );
+          })()}
         </Grid>
       </Grid>
     </Box>
