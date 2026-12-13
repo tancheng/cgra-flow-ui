@@ -56,7 +56,9 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
   const [mkFile, setMkFile] = useState(null);
-  const [process, setProcess] = useState('nangate45');
+  const [process, setProcess] = useState(
+    import.meta.env.VITE_LOCAL_MODE === 'true' ? 'nangate45' : 'asap7'
+  );
   const [jobId, setJobId] = useState(null);
   const [jobStatus, setJobStatus] = useState(null);
   const [jobProgress, setJobProgress] = useState(0);
