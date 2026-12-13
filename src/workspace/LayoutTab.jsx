@@ -6,6 +6,7 @@ import {
   AccordionSummary,
   Alert,
   Box,
+  Chip,
   Divider,
   Grid,
   LinearProgress,
@@ -19,6 +20,8 @@ import {
   Paper,
   InputAdornment,
   IconButton,
+  Tab,
+  Tabs,
   Tooltip,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -26,17 +29,43 @@ import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ReportPanel from './verification/ReportPanel';
 import { submitLayoutJob, subscribeToJob } from './services/verificationService';
 
+const LAYOUT_VIEW_TABS = [
+  { key: 'all',        label: 'Full Layout' },
+  { key: 'routing',    label: 'Routing' },
+  { key: 'congestion', label: 'Congestion' },
+  { key: 'clocks',     label: 'Clock Tree' },
+  { key: 'placement',  label: 'Placement' },
+  { key: 'ir_drop',    label: 'IR Drop' },
+];
+
+const SAMPLE_LAYOUT_IMAGES = {
+  all:        '/sample-layout/final_all.webp',
+  routing:    '/sample-layout/final_routing.webp',
+  congestion: '/sample-layout/final_congestion.webp',
+  clocks:     '/sample-layout/final_clocks.webp',
+  placement:  '/sample-layout/final_placement.webp',
+};
+
+const SAMPLE_LAYOUT_SPEC =
+  'Reference spec: 2×2 single CGRA · 16-bit integer (add + mem, 4 regs/bank, 4-entry ctrl mem) · ' +
+  'nangate45 · 127,634 instances · 258,321 µm² (42% util) · 0 DRC / 0 timing violations · 5.64 GB peak RAM ' +
+  '(Yosys slang + OpenROAD). Run locally with Docker to generate layouts for your own architecture.';
+
 function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   const [sdcPath, setSdcPath] = useState('');
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
   const [mkFile, setMkFile] = useState(null);
-  const [process, setProcess] = useState('asap7');
+  const [process, setProcess] = useState(
+    import.meta.env.VITE_LOCAL_MODE === 'true' ? 'nangate45' : 'asap7'
+  );
   const [jobId, setJobId] = useState(null);
   const [jobStatus, setJobStatus] = useState(null);
   const [jobProgress, setJobProgress] = useState(0);
   const [jobStage, setJobStage] = useState('');
   const [imageUrl, setImageUrl] = useState(null);
+  const [layoutImages, setLayoutImages] = useState({});
+  const [activeView, setActiveView] = useState('all');
   const [jobError, setJobError] = useState(null);
   const [jobLog, setJobLog] = useState(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -59,6 +88,8 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
     setJobProgress(0);
     setJobStage('');
     setImageUrl(null);
+    setLayoutImages({});
+    setActiveView('all');
     setJobError(null);
     setJobLog(null);
     setElapsedSec(0);
@@ -67,7 +98,7 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
     try {
       const sdcContent = sdcFile ? await sdcFile.text() : null;
       const mkContent  = mkFile  ? await mkFile.text()  : null;
-      const id = await submitLayoutJob(projectId, sdcContent, mkContent);
+      const id = await submitLayoutJob(projectId, sdcContent, mkContent, process);
       setJobId(id);
     } catch (err) {
       setJobStatus('failed');
@@ -97,6 +128,11 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
         if (update.result.progress !== undefined) setJobProgress(update.result.progress);
         if (update.result.stage   !== undefined) setJobStage(update.result.stage);
         if (update.result.imageUrl)              setImageUrl(update.result.imageUrl);
+        if (update.result.images && typeof update.result.images === 'object') {
+          setLayoutImages(update.result.images);
+          const firstKey = LAYOUT_VIEW_TABS.find((t) => update.result.images[t.key])?.key;
+          if (firstKey) setActiveView(firstKey);
+        }
         if (update.result.timeCost !== undefined) setTimeCost(update.result.timeCost);
         if (update.result.log)                   setJobLog(update.result.log);
       }
@@ -286,24 +322,58 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
             )}
           </Paper>
 
-          {jobStatus === 'success' && imageUrl && (
-            <Box sx={{ mt: 2 }}>
-              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, mb: 1 }}>
-                <Typography variant="h6">Layout Result</Typography>
-                {timeCost !== null && (
-                  <Typography variant="caption" color="text.secondary">
-                    Completed in {formatElapsed(Math.round(timeCost))}
+          {((jobStatus === 'success' && (imageUrl || Object.keys(layoutImages).length > 0)) || demoMode) && (() => {
+            const isSample = demoMode && jobStatus !== 'success';
+            const displayImages = isSample ? SAMPLE_LAYOUT_IMAGES : layoutImages;
+            const availableTabs = LAYOUT_VIEW_TABS.filter((t) => displayImages[t.key]);
+            const currentKey = displayImages[activeView] ? activeView : (availableTabs[0]?.key || 'all');
+            const currentSrc = displayImages[currentKey] || (isSample ? null : imageUrl);
+            const currentLabel = LAYOUT_VIEW_TABS.find((t) => t.key === currentKey)?.label || 'Layout result';
+            return (
+              <Box sx={{ mt: 2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 0.75 }}>
+                  <Typography variant="h6">
+                    {isSample ? 'Sample Reference Layout' : 'Layout Result'}
+                  </Typography>
+                  {isSample ? (
+                    <Chip label="Online Demo Preview" size="small" color="info" variant="outlined" />
+                  ) : (
+                    timeCost !== null && (
+                      <Typography variant="caption" color="text.secondary">
+                        Completed in {formatElapsed(Math.round(timeCost))}
+                      </Typography>
+                    )
+                  )}
+                </Box>
+                {isSample && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.25 }}>
+                    {SAMPLE_LAYOUT_SPEC}
                   </Typography>
                 )}
+                {availableTabs.length > 1 && (
+                  <Tabs
+                    value={currentKey}
+                    onChange={(_, val) => setActiveView(val)}
+                    variant="scrollable"
+                    scrollButtons="auto"
+                    sx={{ mb: 1.5, borderBottom: 1, borderColor: 'divider', minHeight: 36 }}
+                  >
+                    {availableTabs.map((t) => (
+                      <Tab key={t.key} value={t.key} label={t.label} sx={{ minHeight: 36, py: 0.5, textTransform: 'none' }} />
+                    ))}
+                  </Tabs>
+                )}
+                {currentSrc && (
+                  <Box
+                    component="img"
+                    src={currentSrc}
+                    alt={currentLabel}
+                    sx={{ width: '100%', maxWidth: 800, display: 'block', borderRadius: 1 }}
+                  />
+                )}
               </Box>
-              <Box
-                component="img"
-                src={imageUrl}
-                alt="Layout result"
-                sx={{ width: '100%', maxWidth: 800, display: 'block', borderRadius: 1 }}
-              />
-            </Box>
-          )}
+            );
+          })()}
         </Grid>
       </Grid>
     </Box>
