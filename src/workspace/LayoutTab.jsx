@@ -27,7 +27,7 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ReportPanel from './verification/ReportPanel';
-import { submitLayoutJob, subscribeToJob } from './services/verificationService';
+import { fetchLatestJob, submitLayoutJob, subscribeToJob } from './services/verificationService';
 
 const LAYOUT_VIEW_TABS = [
   { key: 'all',        label: 'Full Layout' },
@@ -119,6 +119,45 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
       clearInterval(timerRef.current);
     }
   }, [jobStatus]);
+
+  // Hydrate the latest layout job for this project on mount / reload so
+  // completed layout images and running P&R jobs survive page refreshes.
+  useEffect(() => {
+    if (demoMode || !projectId) return undefined;
+    let cancelled = false;
+    fetchLatestJob(projectId, 'layout').then((job) => {
+      if (cancelled || !job) return;
+      const info = job.info || {};
+      if (job.status === 'success') {
+        setJobStatus('success');
+        if (info.progress !== undefined) setJobProgress(info.progress);
+        if (info.stage !== undefined) setJobStage(info.stage);
+        if (info.imageUrl) setImageUrl(info.imageUrl);
+        if (info.images && typeof info.images === 'object') {
+          setLayoutImages(info.images);
+          const firstKey = LAYOUT_VIEW_TABS.find((t) => info.images[t.key])?.key;
+          if (firstKey) setActiveView(firstKey);
+        }
+        if (info.timeCost !== undefined) setTimeCost(info.timeCost);
+        if (info.log) setJobLog(info.log);
+      } else if (job.status === 'queued' || job.status === 'running') {
+        setJobStatus(job.status);
+        if (info.progress !== undefined) setJobProgress(info.progress);
+        if (info.stage !== undefined) setJobStage(info.stage);
+        if (job.started_at) {
+          const startedMs = Date.parse(job.started_at);
+          if (!Number.isNaN(startedMs)) {
+            jobStartRef.current = startedMs;
+            setElapsedSec(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
+          }
+        }
+        setJobId(job.id);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [demoMode, projectId]);
 
   useEffect(() => {
     if (!jobId) return;

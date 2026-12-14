@@ -142,6 +142,32 @@ export async function submitLayoutJob(projectId, sdcContent = null, mkContent = 
 }
 
 /**
+ * Fetch the most recent job of a given type for a project so long-running or
+ * completed jobs (e.g. synthesis, layout) persist across tab switches and page
+ * reloads.
+ *
+ * @param {string} projectId - The project ID
+ * @param {string} type - Job type ('synthesis', 'layout', etc.)
+ * @returns {Promise<object|null>} The latest job row, or null if none exists
+ */
+export async function fetchLatestJob(projectId, type) {
+  if (!projectId || !type) return null;
+  const { data, error } = await supabase
+    .from('jobs')
+    .select('*')
+    .eq('project_id', projectId)
+    .eq('type', type)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    return null;
+  }
+  return data || null;
+}
+
+/**
  * Subscribe to job row updates for a specific job.
  *
  * @param {string} jobId - The job ID to watch
