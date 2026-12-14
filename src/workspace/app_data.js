@@ -62,7 +62,7 @@ const appData = (() => {
       multiCgraRows: MULTI_CGRA_ROWS,
       multiCgraColumns: MULTI_CGRA_COLUMNS,
       vectorLanes: 1,
-      dataBitwidth: 32,
+      dataBitwidth: 16,
       CGRAs: buildCgras()
     }
   };
