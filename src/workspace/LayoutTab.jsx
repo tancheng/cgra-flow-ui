@@ -27,6 +27,7 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import ReportPanel from './verification/ReportPanel';
+import ByoGitHubActionsCard from './ByoGitHubActionsCard';
 import { fetchLatestJob, submitLayoutJob, subscribeToJob } from './services/verificationService';
 
 const LAYOUT_VIEW_TABS = [
@@ -193,9 +194,12 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
       }}
     >
       {demoMode && (
-        <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
-          Online Demo Mode: Yosys synthesis (Area/Power) and OpenROAD Place &amp; Route require the local Docker runner and are disabled here. Use Design &amp; Mapping in the cloud demo, or toggle off Online Demo when connected to a local Docker runner.
-        </Alert>
+        <>
+          <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
+            Online Demo Mode: Yosys synthesis (Area/Power) and OpenROAD Place &amp; Route require a Docker runner. Use the local Docker image or dispatch on your own free GitHub Actions runner below.
+          </Alert>
+          <ByoGitHubActionsCard platform={process} />
+        </>
       )}
       <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>
         {/* Left column: Report Area/Power */}
