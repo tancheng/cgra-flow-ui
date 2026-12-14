@@ -82,9 +82,7 @@ function ByoGitHubActionsCard({ platform = 'nangate45', sramTechNm = 45, archite
         setError(err.message || 'Failed to dispatch GitHub Actions job.');
       }
     } finally {
-      if (reqSeqRef.current === seq) {
-        setBusy(false);
-      }
+      setBusy(false);
     }
   };
 
