@@ -18,6 +18,7 @@ import {
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import {
+  fetchLatestJob,
   submitSynthesisJob,
   subscribeToJob,
 } from '../services/verificationService';
@@ -98,6 +99,63 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
       stopTimer();
     };
   }, [stopTimer]);
+
+  // Hydrate the latest synthesis job for this project on mount / reload.
+  useEffect(() => {
+    if (demoMode || !projectId) return undefined;
+    let cancelled = false;
+    fetchLatestJob(projectId, 'synthesis').then((job) => {
+      if (cancelled || !job) return;
+      const info = job.info || {};
+      if (job.status === 'success') {
+        setStatus('done');
+        setProgress(100);
+        setResult(info);
+        if (info.timeCost != null) {
+          setElapsedSeconds(Number(info.timeCost));
+        }
+      } else if (job.status === 'queued' || job.status === 'running') {
+        setStatus('running');
+        if (info.progress != null) setProgress(info.progress);
+        if (info.stage) {
+          setStages([{ progress: info.progress ?? 0, stage: info.stage, timeCost: info.timeCost ?? null }]);
+        }
+        startTimer();
+        unsubscribeRef.current?.();
+        unsubscribeRef.current = subscribeToJob(job.id, ({ status: jobStatus, result: jobResult, error }) => {
+          if (jobStatus === 'running' || jobStatus === 'queued') {
+            if (jobResult?.progress != null) {
+              setProgress(jobResult.progress);
+              if (jobResult.stage) {
+                setStages((prev) => (
+                  prev.length > 0 && prev[prev.length - 1].progress === jobResult.progress
+                    ? prev
+                    : [...prev, { progress: jobResult.progress, stage: jobResult.stage, timeCost: jobResult.timeCost ?? null }]
+                ));
+              }
+            }
+          } else if (jobStatus === 'success') {
+            stopTimer();
+            unsubscribeRef.current?.();
+            unsubscribeRef.current = null;
+            setProgress(100);
+            setResult(jobResult ?? {});
+            if (jobResult?.timeCost != null) setElapsedSeconds(Number(jobResult.timeCost));
+            setStatus('done');
+          } else if (jobStatus === 'failed') {
+            stopTimer();
+            unsubscribeRef.current?.();
+            unsubscribeRef.current = null;
+            setErrorMessage(error || 'Synthesis job failed.');
+            setStatus('error');
+          }
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [demoMode, projectId, startTimer, stopTimer]);
 
   const isInFlight = status === 'pending' || status === 'running';
   // Synthesis is always allowed in full mode: if no SVerilog job has run yet, the executor
