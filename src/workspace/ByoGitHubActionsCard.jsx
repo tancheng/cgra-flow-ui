@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
   Accordion,
@@ -23,51 +23,83 @@ import {
 } from './services/githubActionsService';
 
 const STORAGE_REPO_KEY = 'cgra_flow_byo_gh_repo';
-const STORAGE_TOKEN_KEY = 'cgra_flow_byo_gh_pat';
 
 function ByoGitHubActionsCard({ platform = 'nangate45', sramTechNm = 45, architectureData = null }) {
   const [repoSlug, setRepoSlug] = useState(() => sessionStorage.getItem(STORAGE_REPO_KEY) || '');
-  const [token, setToken] = useState(() => sessionStorage.getItem(STORAGE_TOKEN_KEY) || '');
+  // Keep PAT strictly in component memory (never persist credentials in Web Storage).
+  const [token, setToken] = useState('');
   const [branch, setBranch] = useState('main');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [lastDispatch, setLastDispatch] = useState(null);
   const [latestRun, setLatestRun] = useState(null);
+  const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem('cgra_flow_byo_gh_pat');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleRepoChange = (nextRepo) => {
+    reqSeqRef.current += 1;
+    setRepoSlug(nextRepo);
+    setError(null);
+    setLastDispatch(null);
+    setLatestRun(null);
+  };
 
   const handleDispatch = async (jobType) => {
+    const seq = ++reqSeqRef.current;
+    const targetRepo = repoSlug.trim();
+    const targetToken = token.trim();
     setError(null);
     setBusy(true);
     try {
-      sessionStorage.setItem(STORAGE_REPO_KEY, repoSlug.trim());
-      sessionStorage.setItem(STORAGE_TOKEN_KEY, token.trim());
+      sessionStorage.setItem(STORAGE_REPO_KEY, targetRepo);
       const info = await dispatchGitHubActionsJob({
-        repoSlug,
-        token,
+        repoSlug: targetRepo,
+        token: targetToken,
         ref: branch,
         jobType,
         platform,
         sramTechNm,
         architectureData,
       });
+      if (reqSeqRef.current !== seq) return;
       setLastDispatch({ ...info, jobType, at: new Date().toLocaleTimeString() });
       setTimeout(async () => {
-        const run = await fetchLatestGitHubRun({ repoSlug, token }).catch(() => null);
-        if (run) setLatestRun(run);
+        if (reqSeqRef.current !== seq) return;
+        const run = await fetchLatestGitHubRun({ repoSlug: targetRepo, token: targetToken }).catch(() => null);
+        if (reqSeqRef.current === seq && run) {
+          setLatestRun(run);
+        }
       }, 3000);
     } catch (err) {
-      setError(err.message || 'Failed to dispatch GitHub Actions job.');
+      if (reqSeqRef.current === seq) {
+        setError(err.message || 'Failed to dispatch GitHub Actions job.');
+      }
     } finally {
-      setBusy(false);
+      if (reqSeqRef.current === seq) {
+        setBusy(false);
+      }
     }
   };
 
   const handleRefreshRun = async () => {
+    const seq = ++reqSeqRef.current;
     setError(null);
     try {
-      const run = await fetchLatestGitHubRun({ repoSlug, token });
-      setLatestRun(run);
+      const run = await fetchLatestGitHubRun({ repoSlug: repoSlug.trim(), token: token.trim() });
+      if (reqSeqRef.current === seq) {
+        setLatestRun(run);
+      }
     } catch (err) {
-      setError(err.message || 'Failed to fetch latest workflow run.');
+      if (reqSeqRef.current === seq) {
+        setError(err.message || 'Failed to fetch latest workflow run.');
+      }
     }
   };
 
@@ -99,7 +131,7 @@ function ByoGitHubActionsCard({ platform = 'nangate45', sramTechNm = 45, archite
               label="GitHub Repo (owner/repo)"
               placeholder="alice/my-cgra-flow-runner"
               value={repoSlug}
-              onChange={(e) => setRepoSlug(e.target.value)}
+              onChange={(e) => handleRepoChange(e.target.value)}
               sx={{ flex: 2 }}
             />
             <TextField

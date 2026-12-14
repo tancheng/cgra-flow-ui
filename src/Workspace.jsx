@@ -1136,6 +1136,7 @@ function Workspace() {
               projectId={projectId}
               sverilogReady={sverilogDone}
               demoMode={demoMode}
+              architectureData={{ version: 1, architecture }}
             />
           );
         case 'stats':

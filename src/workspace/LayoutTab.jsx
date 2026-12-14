@@ -52,7 +52,7 @@ const SAMPLE_LAYOUT_SPEC =
   'nangate45 · 127,634 instances · 258,321 µm² (42% util) · 0 DRC / 0 timing violations · 5.64 GB peak RAM ' +
   '(Yosys slang + OpenROAD). Run locally with Docker to generate layouts for your own architecture.';
 
-function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
+function LayoutTab({ projectId, sverilogReady, demoMode = false, architectureData = null }) {
   const [sdcPath, setSdcPath] = useState('');
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
@@ -198,7 +198,7 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
           <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
             Online Demo Mode: Yosys synthesis (Area/Power) and OpenROAD Place &amp; Route require a Docker runner. Use the local Docker image or dispatch on your own free GitHub Actions runner below.
           </Alert>
-          <ByoGitHubActionsCard platform={process} />
+          <ByoGitHubActionsCard platform={process} architectureData={architectureData} />
         </>
       )}
       <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>

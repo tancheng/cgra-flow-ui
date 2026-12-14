@@ -106,7 +106,10 @@ export async function fetchLatestGitHubRun({ repoSlug, token }) {
     `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=1`,
     { headers }
   );
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`GitHub API error (${res.status}): ${errText.slice(0, 300) || res.statusText}`);
+  }
   const body = await res.json();
   const run = body?.workflow_runs?.[0];
   if (!run) return null;
