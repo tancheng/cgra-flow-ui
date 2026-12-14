@@ -51,14 +51,38 @@ const SAMPLE_LAYOUT_SPEC =
   'nangate45 · 127,634 instances · 258,321 µm² (42% util) · 0 DRC / 0 timing violations · 5.64 GB peak RAM ' +
   '(Yosys slang + OpenROAD). Run locally with Docker to generate layouts for your own architecture.';
 
+const DEFAULT_SRAM_TECH_NM = {
+  nangate45: 45,
+  asap7: 22,
+  sky130hd: 90,
+};
+
+const ORFS_STAGE_LABELS = {
+  prepare_openroad: 'Preparing OpenROAD files',
+  openroad_pnr: 'Starting OpenROAD P&R',
+  '1_1_yosys_canonicalize': 'Yosys slang frontend (canonicalize)',
+  '1_2_yosys': 'Yosys logic synthesis & ABC mapping',
+  '2_1_floorplan': 'Floorplanning & PDN',
+  '3_3_place_gp': 'Global placement',
+  '3_4_place_resized': 'Gate sizing & buffer insertion',
+  '3_5_place_dp': 'Detailed placement',
+  '4_1_cts': 'Clock tree synthesis (CTS)',
+  '5_1_grt': 'Global routing',
+  '5_2_route': 'Detailed routing (TritonRoute)',
+  '5_3_fillcell': 'Filler cell insertion',
+  '6_1_merge': 'GDSII merge',
+  '6_report': 'Final signoff & offscreen layout rendering',
+};
+
 function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
   const [sdcPath, setSdcPath] = useState('');
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
   const [mkFile, setMkFile] = useState(null);
-  const [process, setProcess] = useState(
-    import.meta.env.VITE_LOCAL_MODE === 'true' ? 'nangate45' : 'asap7'
-  );
+  const defaultProcess = import.meta.env.VITE_LOCAL_MODE === 'true' ? 'nangate45' : 'asap7';
+  const [process, setProcess] = useState(defaultProcess);
+  const [sramTechNm, setSramTechNm] = useState(DEFAULT_SRAM_TECH_NM[defaultProcess] ?? 45);
+  const [sramTechOverridden, setSramTechOverridden] = useState(false);
   const [jobId, setJobId] = useState(null);
   const [jobStatus, setJobStatus] = useState(null);
   const [jobProgress, setJobProgress] = useState(0);
@@ -197,6 +221,59 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
           Online Demo Mode: Yosys synthesis (Area/Power) and OpenROAD Place &amp; Route require the local Docker runner and are disabled here. Use Design &amp; Mapping in the cloud demo, or toggle off Online Demo when connected to a local Docker runner.
         </Alert>
       )}
+      <Paper
+        variant="outlined"
+        sx={{
+          px: 2,
+          py: 1.25,
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 2,
+        }}
+      >
+        <Typography variant="subtitle2" fontWeight="bold">
+          Technology
+        </Typography>
+        <FormControl size="small" sx={{ minWidth: 220 }} disabled={demoMode}>
+          <InputLabel>Compute Process (PDK)</InputLabel>
+          <Select
+            value={process}
+            label="Compute Process (PDK)"
+            onChange={(e) => {
+              const next = e.target.value;
+              setProcess(next);
+              if (!sramTechOverridden) {
+                setSramTechNm(DEFAULT_SRAM_TECH_NM[next] ?? 45);
+              }
+            }}
+          >
+            <MenuItem value="nangate45">nangate45 (45 nm — laptop friendly)</MenuItem>
+            <MenuItem value="asap7">asap7 (7 nm — server ≥64 GB)</MenuItem>
+            <MenuItem value="sky130hd">sky130hd (130 nm)</MenuItem>
+          </Select>
+        </FormControl>
+        <FormControl size="small" sx={{ minWidth: 220 }} disabled={demoMode}>
+          <InputLabel>SRAM Tech (CACTI)</InputLabel>
+          <Select
+            value={sramTechNm}
+            label="SRAM Tech (CACTI)"
+            onChange={(e) => {
+              setSramTechNm(Number(e.target.value));
+              setSramTechOverridden(true);
+            }}
+          >
+            <MenuItem value={22}>22 nm (CACTI min / 7 nm proxy)</MenuItem>
+            <MenuItem value={32}>32 nm</MenuItem>
+            <MenuItem value={45}>45 nm (matches nangate45)</MenuItem>
+            <MenuItem value={65}>65 nm</MenuItem>
+            <MenuItem value={90}>90 nm</MenuItem>
+          </Select>
+        </FormControl>
+        <Typography variant="caption" color="text.secondary">
+          Shared by Area/Power &amp; Place and Route (Layout automatically reuses synthesized netlist when unchanged; SRAM node can be overridden for chiplet studies).
+        </Typography>
+      </Paper>
       <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>
         {/* Left column: Report Area/Power */}
         <Grid
@@ -212,6 +289,8 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
                 projectId={projectId}
                 sverilogReady={sverilogReady}
                 demoMode={demoMode}
+                platform={process}
+                sramTechNm={sramTechNm}
               />
             </AccordionDetails>
           </Accordion>
@@ -289,19 +368,6 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
               }}
             />
 
-            <FormControl fullWidth size="small" disabled={demoMode}>
-              <InputLabel>Process</InputLabel>
-              <Select
-                value={process}
-                label="Process"
-                onChange={(e) => setProcess(e.target.value)}
-              >
-                <MenuItem value="asap7">asap7</MenuItem>
-                <MenuItem value="nangate45">nangate45</MenuItem>
-                <MenuItem value="sky130hd">sky130hd</MenuItem>
-              </Select>
-            </FormControl>
-
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <Tooltip
                 title={demoMode ? 'OpenROAD Place & Route is only available with a local Docker runner' : ''}
@@ -324,7 +390,7 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false }) {
                 <LinearProgress variant="determinate" value={jobProgress} />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5 }}>
                   <Typography variant="caption" color="text.secondary">
-                    {jobStage || 'queued'}
+                    {ORFS_STAGE_LABELS[jobStage] || jobStage || 'queued'}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {formatElapsed(elapsedSec)} elapsed

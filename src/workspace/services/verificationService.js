@@ -77,7 +77,7 @@ export async function submitRunTestsJob(projectId) {
  * @param {string} projectId - The project ID
  * @returns {Promise<string>} The new job's ID
  */
-export async function submitSynthesisJob(projectId) {
+export async function submitSynthesisJob(projectId, platform = null, sramTechNm = null) {
   const {
     data: { user }
   } = await supabase.auth.getUser();
@@ -89,7 +89,10 @@ export async function submitSynthesisJob(projectId) {
       user_id: user?.id,
       type: 'synthesis',
       status: 'queued',
-      info: {}
+      info: {
+        ...(platform ? { platform } : {}),
+        ...(sramTechNm != null ? { sramTechNm: Number(sramTechNm) } : {}),
+      }
     })
     .select()
     .single();

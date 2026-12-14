@@ -63,7 +63,18 @@ MetricLabel.propTypes = {
   tooltip: PropTypes.string.isRequired,
 };
 
-function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
+const SYNTH_STAGE_LABELS = {
+  cacti: 'CACTI (SRAM area & power)',
+  prepare_orfs: 'Preparing OpenROAD synthesis files',
+  prepare_sv: 'Preparing SystemVerilog',
+  sv2v: 'sv2v SystemVerilog conversion',
+  yosys_synth: 'Yosys slang synthesis (ORFS make synth)',
+  'mflowgen+yosys': 'Yosys synthesis (mflowgen)',
+  opensta_power: 'OpenSTA report_power (CGRA logic power)',
+  done: 'Completed',
+};
+
+function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'nangate45', sramTechNm = 45 }) {
   const [status, setStatus] = useState('idle');
   const [progress, setProgress] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -179,7 +190,7 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
 
     let jobId;
     try {
-      jobId = await submitSynthesisJob(projectId);
+      jobId = await submitSynthesisJob(projectId, platform, sramTechNm);
     } catch (err) {
       setStatus('error');
       setErrorMessage(err.message || 'Failed to submit synthesis job.');
@@ -231,7 +242,7 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [canSynthesize, projectId, startTimer, stopTimer]);
+  }, [canSynthesize, projectId, platform, sramTechNm, startTimer, stopTimer]);
 
   const synthesizeButton = (
     <Button
@@ -301,20 +312,31 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
             gap: 0,
           }}
         >
-          {stages.map((s, i) => (
-            <Box key={i} sx={{ display: 'flex', gap: 1, color: 'grey.300' }}>
-              <Box component="span" sx={{ color: 'success.light', minWidth: 14 }}>✓</Box>
-              <Box component="span" sx={{ color: 'primary.light', minWidth: 32 }}>{s.progress}%</Box>
-              <Box component="span" sx={{ color: 'warning.light', minWidth: 110 }}>[{s.stage}]</Box>
-              {s.timeCost != null && (
-                <Box component="span" sx={{ color: 'grey.500' }}>({s.timeCost}s)</Box>
-              )}
-            </Box>
-          ))}
-          {isInFlight && (
+          {stages.map((s, i) => {
+            const isCurrent = isInFlight && i === stages.length - 1;
+            const desc = SYNTH_STAGE_LABELS[s.stage] || s.stage;
+            return (
+              <Box key={i} sx={{ display: 'flex', gap: 1, color: isCurrent ? 'grey.200' : 'grey.300' }}>
+                <Box
+                  component="span"
+                  sx={{ color: isCurrent ? 'warning.main' : 'success.light', minWidth: 14 }}
+                >
+                  {isCurrent ? '⋯' : '✓'}
+                </Box>
+                <Box component="span" sx={{ color: 'primary.light', minWidth: 32 }}>{s.progress}%</Box>
+                <Box component="span" sx={{ color: isCurrent ? 'warning.light' : 'grey.300' }}>
+                  {isCurrent ? `Running ${desc}…` : desc}
+                </Box>
+                {!isCurrent && s.timeCost != null && (
+                  <Box component="span" sx={{ color: 'grey.500' }}>({s.timeCost}s)</Box>
+                )}
+              </Box>
+            );
+          })}
+          {isInFlight && stages.length === 0 && (
             <Box sx={{ display: 'flex', gap: 1, color: 'grey.400' }}>
               <Box component="span" sx={{ color: 'warning.main', minWidth: 14 }}>⋯</Box>
-              <Box component="span" sx={{ color: 'grey.400' }}>running…</Box>
+              <Box component="span" sx={{ color: 'grey.400' }}>Queued synthesis job…</Box>
             </Box>
           )}
         </Box>
@@ -352,7 +374,7 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false }) {
                 <TableCell>
                   <MetricLabel
                     label="Tiles area"
-                    tooltip="CGRA logic area synthesized and reported by Yosys (via mflowgen stats.txt)."
+                    tooltip="CGRA logic area synthesized by OpenROAD-flow-scripts Yosys slang (synth_stat.txt). Reused automatically by RTL → Layout."
                   />
                 </TableCell>
                 <TableCell align="right">

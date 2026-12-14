@@ -77,10 +77,9 @@ export const PROPERTY_SCHEMAS = {
     {
       key: 'dataBitwidth',
       label: 'Data Bitwidth',
-      type: 'number',
+      type: 'select',
       mutable: true,
-      min: 1,
-      step: 1
+      options: [8, 16, 32]
     }
   ],
   cgra: [
