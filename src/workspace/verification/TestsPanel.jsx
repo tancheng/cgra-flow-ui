@@ -86,6 +86,7 @@ function TestsPanel({
   const kernelUnsubRef = useRef(null);
 
   const lastAutoTriggerRef = useRef(0);
+  const userStartedRef = useRef(false);
 
   // Collect all successfully mapped kernels (put currentBenchmark first if present)
   const targetKernels = useMemo(() => {
@@ -102,10 +103,11 @@ function TestsPanel({
   // Restore latest completed kernel RTL verification result on mount/project switch
   useEffect(() => {
     let active = true;
+    userStartedRef.current = false;
     (async () => {
       if (!projectId) return;
       const latest = await fetchLatestJob(projectId, 'verify_kernel_rtl');
-      if (!active || !latest) return;
+      if (!active || userStartedRef.current || !latest) return;
       if (latest.status === 'success' && latest.info) {
         const restored = normalizeKernelCases(latest.info);
         setKernelCases(restored);
@@ -123,6 +125,7 @@ function TestsPanel({
 
   const handleRunTests = useCallback(async () => {
     if (!projectId) return;
+    userStartedRef.current = true;
 
     unsubscribeRef.current?.();
     unsubscribeRef.current = null;

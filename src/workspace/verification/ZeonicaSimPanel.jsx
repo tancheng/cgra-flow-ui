@@ -296,39 +296,54 @@ function ZeonicaSimPanel({
   const [playing, setPlaying] = useState(false);
   const [speedMs, setSpeedMs] = useState(400);
   const unsubRef = useRef(null);
+  const prevCurrentBenchRef = useRef(currentBenchmark);
+  const traceReqIdRef = useRef(0);
+  const userStartedRef = useRef(false);
 
   useEffect(() => {
-    if (currentBenchmark && mappedBenchmarks.includes(currentBenchmark)) {
+    const currentChanged = prevCurrentBenchRef.current !== currentBenchmark;
+    prevCurrentBenchRef.current = currentBenchmark;
+    if (currentChanged && currentBenchmark && mappedBenchmarks.includes(currentBenchmark)) {
       setSelectedBench(currentBenchmark);
     } else if (mappedBenchmarks.length > 0 && !mappedBenchmarks.includes(selectedBench)) {
-      setSelectedBench(mappedBenchmarks[0]);
+      setSelectedBench(
+        currentBenchmark && mappedBenchmarks.includes(currentBenchmark)
+          ? currentBenchmark
+          : mappedBenchmarks[0]
+      );
     }
   }, [currentBenchmark, mappedBenchmarks, selectedBench]);
 
   const loadTrace = useCallback(async (traceUrl) => {
+    const reqId = ++traceReqIdRef.current;
     if (!traceUrl) {
       setTraceData(null);
       return;
     }
     try {
       const resp = await fetch(traceUrl);
+      if (reqId !== traceReqIdRef.current) return;
       if (resp.ok) {
         const json = await resp.json();
+        if (reqId !== traceReqIdRef.current) return;
         setTraceData(json);
         setCycle(0);
         setPlaying(false);
       }
     } catch {
-      setTraceData(null);
+      if (reqId === traceReqIdRef.current) {
+        setTraceData(null);
+      }
     }
   }, []);
 
   useEffect(() => {
     let active = true;
+    userStartedRef.current = false;
     (async () => {
       if (!projectId) return;
       const latest = await fetchLatestJob(projectId, 'simulate');
-      if (!active || !latest) return;
+      if (!active || userStartedRef.current || !latest) return;
       if (latest.status === 'success' && latest.info) {
         setSimResult(latest.info);
         if (latest.info.traceUrl) {
@@ -370,6 +385,7 @@ function ZeonicaSimPanel({
       }
     }
 
+    userStartedRef.current = true;
     setRunning(true);
     setJobStage('submitting');
     setPlaying(false);
@@ -577,16 +593,16 @@ function ZeonicaSimPanel({
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.75 }}>
-                <IconButton size="small" onClick={() => { setPlaying(false); setCycle(0); }}>
+                <IconButton size="small" aria-label="Reset trace to cycle 0" onClick={() => { setPlaying(false); setCycle(0); }}>
                   <ReplayIcon fontSize="small" />
                 </IconButton>
-                <IconButton size="small" onClick={() => { setPlaying(false); setCycle((c) => Math.max(0, c - 1)); }}>
+                <IconButton size="small" aria-label="Previous cycle" onClick={() => { setPlaying(false); setCycle((c) => Math.max(0, c - 1)); }}>
                   <SkipPreviousIcon fontSize="small" />
                 </IconButton>
-                <IconButton size="small" color="primary" onClick={() => setPlaying((p) => !p)}>
+                <IconButton size="small" color="primary" aria-label={playing ? 'Pause trace' : 'Play trace'} onClick={() => setPlaying((p) => !p)}>
                   {playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
                 </IconButton>
-                <IconButton size="small" onClick={() => { setPlaying(false); setCycle((c) => Math.min(maxCycle, c + 1)); }}>
+                <IconButton size="small" aria-label="Next cycle" onClick={() => { setPlaying(false); setCycle((c) => Math.min(maxCycle, c + 1)); }}>
                   <SkipNextIcon fontSize="small" />
                 </IconButton>
                 <Slider
