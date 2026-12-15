@@ -1,9 +1,8 @@
 import PropTypes from 'prop-types';
-import { Alert, Box, Divider, Grid, Paper, Typography } from '@mui/material';
+import { Alert, Box, Divider, Grid, Typography } from '@mui/material';
 import TestsPanel from './verification/TestsPanel';
 import SverilogPanel from './verification/SverilogPanel';
 import ZeonicaSimPanel from './verification/ZeonicaSimPanel';
-import KernelRtlVerifyPanel from './verification/KernelRtlVerifyPanel';
 
 function VerificationTab({
   architecture,
@@ -51,22 +50,13 @@ function VerificationTab({
           <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1, mt: 2 }}>
             Verification
           </Typography>
-          <KernelRtlVerifyPanel
+          <TestsPanel
             projectId={projectId}
-            latestMappingJob={latestMappingJob}
-            currentBenchmark={currentBenchmark}
             demoMode={demoMode}
             autoTriggerKey={testsAutoTriggerKey}
+            latestMappingJob={latestMappingJob}
+            currentBenchmark={currentBenchmark}
           />
-          <Paper variant="outlined" sx={{ p: 1.5 }}>
-            <Typography variant="subtitle2" fontWeight="bold" sx={{ mb: 0.25 }}>
-              Existing VectorCGRA Pytest Suite
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-              Static PyMTL3 unit &amp; component RTL tests for the configured architecture.
-            </Typography>
-            <TestsPanel projectId={projectId} demoMode={demoMode} autoTriggerKey={testsAutoTriggerKey} />
-          </Paper>
         </Grid>
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
         <Grid size={12} sx={{ display: { xs: 'block', md: 'none' } }}>
