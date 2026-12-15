@@ -1,5 +1,6 @@
 export { default as DesignTab } from './DesignTab';
 export { default as MappingTab } from './MappingTab';
+export { default as SimulationTab } from './SimulationTab';
 export { default as VerificationTab } from './VerificationTab';
 export { default as LayoutTab } from './LayoutTab';
 export { default as StatsTab } from './StatsTab';

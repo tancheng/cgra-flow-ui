@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { Alert, Box, Divider, Grid, Typography } from '@mui/material';
 import TestsPanel from './verification/TestsPanel';
 import SverilogPanel from './verification/SverilogPanel';
+import KernelRtlVerifyPanel from './verification/KernelRtlVerifyPanel';
 
 function VerificationTab({
   architecture,
@@ -10,6 +11,8 @@ function VerificationTab({
   demoMode = false,
   autoTriggerKey = 0,
   testsAutoTriggerKey = 0,
+  latestMappingJob = null,
+  currentBenchmark = null,
 }) {
 
   return (
@@ -35,6 +38,12 @@ function VerificationTab({
           sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' } }}
         >
           <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>Tests</Typography>
+          <KernelRtlVerifyPanel
+            projectId={projectId}
+            latestMappingJob={latestMappingJob}
+            currentBenchmark={currentBenchmark}
+            demoMode={demoMode}
+          />
           <TestsPanel projectId={projectId} demoMode={demoMode} autoTriggerKey={testsAutoTriggerKey} />
         </Grid>
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
@@ -66,6 +75,8 @@ VerificationTab.propTypes = {
   demoMode: PropTypes.bool,
   autoTriggerKey: PropTypes.number,
   testsAutoTriggerKey: PropTypes.number,
+  latestMappingJob: PropTypes.object,
+  currentBenchmark: PropTypes.string,
 };
 
 export default VerificationTab;
