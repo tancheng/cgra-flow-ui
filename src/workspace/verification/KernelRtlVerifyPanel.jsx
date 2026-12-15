@@ -28,6 +28,7 @@ function KernelRtlVerifyPanel({
   latestMappingJob = null,
   currentBenchmark = null,
   demoMode = false,
+  autoTriggerKey = 0,
 }) {
   const mappedBenchmarks = useMemo(() => {
     const bm = latestMappingJob?.info?.benchmarks || {};
@@ -42,6 +43,7 @@ function KernelRtlVerifyPanel({
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const unsubRef = useRef(null);
+  const lastTriggerRef = useRef(0);
 
   useEffect(() => {
     if (currentBenchmark && mappedBenchmarks.includes(currentBenchmark)) {
@@ -111,6 +113,22 @@ function KernelRtlVerifyPanel({
       setError(err.message || String(err));
     }
   };
+
+  // Auto-run mapped kernel RTL verification when user triggers Run Tests from Mapping/Design
+  useEffect(() => {
+    if (
+      autoTriggerKey > 0 &&
+      autoTriggerKey !== lastTriggerRef.current &&
+      !demoMode &&
+      !running &&
+      projectId &&
+      mappedBenchmarks.length > 0
+    ) {
+      lastTriggerRef.current = autoTriggerKey;
+      handleRun();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoTriggerKey, demoMode, projectId, mappedBenchmarks.length]);
 
   const comp = result?.comparison;
 
@@ -216,6 +234,7 @@ KernelRtlVerifyPanel.propTypes = {
   latestMappingJob: PropTypes.object,
   currentBenchmark: PropTypes.string,
   demoMode: PropTypes.bool,
+  autoTriggerKey: PropTypes.number,
 };
 
 export default KernelRtlVerifyPanel;

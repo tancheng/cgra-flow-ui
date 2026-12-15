@@ -47,7 +47,6 @@ import { DEFAULT_FUNCTION_UNITS } from './shared/functionalUnitMapping.js';
 import {
   DesignTab,
   MappingTab,
-  SimulationTab,
   VerificationTab,
   LayoutTab,
   StatsTab,
@@ -75,10 +74,9 @@ const mainLayout = {
         children: [
           { type: 'tab', name: '1. Design', component: 'design' },
           { type: 'tab', name: '2. Mapping', component: 'mapping' },
-          { type: 'tab', name: '3. Simulation', component: 'simulation' },
-          { type: 'tab', name: '4. Verification', component: 'verification' },
-          { type: 'tab', name: '5. Layout', component: 'layout' },
-          { type: 'tab', name: '6. Stats', component: 'stats' }
+          { type: 'tab', name: '3. Simulation & Verification', component: 'verification' },
+          { type: 'tab', name: '4. Layout', component: 'layout' },
+          { type: 'tab', name: '5. Stats', component: 'stats' }
         ]
       }
     ]
@@ -1121,15 +1119,6 @@ function Workspace() {
               onClearCustomKernel={handleClearCustomKernel}
             />
           );
-        case 'simulation':
-          return (
-            <SimulationTab
-              projectId={projectId}
-              latestMappingJob={latestMappingJob}
-              currentBenchmark={currentBenchmark}
-              demoMode={demoMode}
-            />
-          );
         case 'verification':
           return (
             <VerificationTab
@@ -1510,10 +1499,9 @@ function Workspace() {
               >
                 <Tab value="design" label="1. Design" />
                 <Tab value="mapping" label="2. Mapping" />
-                <Tab value="simulation" label="3. Simulation" />
-                <Tab value="verification" label="4. Verification" />
-                <Tab value="layout" label="5. Layout" />
-                <Tab value="stats" label="6. Stats" />
+                <Tab value="verification" label="3. Simulation & Verification" />
+                <Tab value="layout" label="4. Layout" />
+                <Tab value="stats" label="5. Stats" />
               </Tabs>
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>

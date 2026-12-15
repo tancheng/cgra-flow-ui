@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types';
-import { Alert, Box, Divider, Grid, Typography } from '@mui/material';
+import { Alert, Box, Divider, Grid, Paper, Typography } from '@mui/material';
 import TestsPanel from './verification/TestsPanel';
 import SverilogPanel from './verification/SverilogPanel';
+import ZeonicaSimPanel from './verification/ZeonicaSimPanel';
 import KernelRtlVerifyPanel from './verification/KernelRtlVerifyPanel';
 
 function VerificationTab({
@@ -29,22 +30,43 @@ function VerificationTab({
     >
       {demoMode && (
         <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
-          Online Demo Mode: Pure-Python PyMTL3 RTL component tests and low-memory SVerilog generation run on the cloud runner (recommended: 2x2 CGRA for SVerilog due to 512MB RAM limit). Full multi-CGRA suites, synthesis, and layout require a local Docker runner.
+          Online Demo Mode: Pure-Python PyMTL3 RTL component tests and low-memory SVerilog generation run on the cloud runner (recommended: 2x2 CGRA for SVerilog due to 512MB RAM limit). Zeonica simulation, mapped-kernel RTL verification, synthesis, and layout require a local Docker runner.
         </Alert>
       )}
       <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>
         <Grid
           size={{ xs: 12, md: 'grow' }}
-          sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' } }}
+          sx={{ height: { xs: 'auto', md: '100%' }, overflow: { xs: 'visible', md: 'auto' }, pr: { md: 0.5 } }}
         >
-          <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>Tests</Typography>
-          <KernelRtlVerifyPanel
+          <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1 }}>
+            Simulation
+          </Typography>
+          <ZeonicaSimPanel
             projectId={projectId}
             latestMappingJob={latestMappingJob}
             currentBenchmark={currentBenchmark}
             demoMode={demoMode}
           />
-          <TestsPanel projectId={projectId} demoMode={demoMode} autoTriggerKey={testsAutoTriggerKey} />
+
+          <Typography variant="subtitle1" fontWeight="bold" sx={{ mb: 1, mt: 2 }}>
+            Verification
+          </Typography>
+          <KernelRtlVerifyPanel
+            projectId={projectId}
+            latestMappingJob={latestMappingJob}
+            currentBenchmark={currentBenchmark}
+            demoMode={demoMode}
+            autoTriggerKey={testsAutoTriggerKey}
+          />
+          <Paper variant="outlined" sx={{ p: 1.5 }}>
+            <Typography variant="subtitle2" fontWeight="bold" sx={{ mb: 0.25 }}>
+              Existing VectorCGRA Pytest Suite
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+              Static PyMTL3 unit &amp; component RTL tests for the configured architecture.
+            </Typography>
+            <TestsPanel projectId={projectId} demoMode={demoMode} autoTriggerKey={testsAutoTriggerKey} />
+          </Paper>
         </Grid>
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', md: 'block' } }} />
         <Grid size={12} sx={{ display: { xs: 'block', md: 'none' } }}>

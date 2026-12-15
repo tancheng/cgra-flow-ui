@@ -11,6 +11,7 @@ import {
   FormControl,
   IconButton,
   InputLabel,
+  Link,
   MenuItem,
   Paper,
   Select,
@@ -35,15 +36,16 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
 import TuneIcon from '@mui/icons-material/Tune';
 import SpeedIcon from '@mui/icons-material/Speed';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import {
   fetchLatestJob,
   submitSimulateJob,
   subscribeToJob,
-} from './services/verificationService';
+} from '../services/verificationService';
 
-const PE_SIZE = 74;
-const PE_GAP = 42;
-const SVG_PAD = 36;
+const PE_SIZE = 66;
+const PE_GAP = 36;
+const SVG_PAD = 28;
 
 function TraceCanvas({ trace, cycle }) {
   const rows = trace?.rows || 4;
@@ -77,7 +79,6 @@ function TraceCanvas({ trace, cycle }) {
   const width = SVG_PAD * 2 + cols * PE_SIZE + Math.max(0, cols - 1) * PE_GAP;
   const height = SVG_PAD * 2 + rows * PE_SIZE + Math.max(0, rows - 1) * PE_GAP;
 
-  // Map (x, y) with y=0 at bottom (standard CGRA coordinate convention)
   const centerOf = (x, y) => {
     const cx = SVG_PAD + x * (PE_SIZE + PE_GAP) + PE_SIZE / 2;
     const cy = SVG_PAD + (rows - 1 - y) * (PE_SIZE + PE_GAP) + PE_SIZE / 2;
@@ -96,12 +97,12 @@ function TraceCanvas({ trace, cycle }) {
         borderRadius: 1.5,
         border: '1px solid',
         borderColor: 'divider',
-        p: 1,
+        p: 0.75,
       }}
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        style={{ width: '100%', maxWidth: Math.max(460, width), height: 'auto' }}
+        style={{ width: '100%', maxWidth: Math.max(360, width), height: 'auto' }}
       >
         <defs>
           <marker
@@ -126,7 +127,6 @@ function TraceCanvas({ trace, cycle }) {
           </marker>
         </defs>
 
-        {/* Mesh background links */}
         {Array.from({ length: rows }).map((_, y) =>
           Array.from({ length: cols }).map((__, x) => {
             const { cx, cy } = centerOf(x, y);
@@ -134,52 +134,27 @@ function TraceCanvas({ trace, cycle }) {
             if (x + 1 < cols) {
               const r = centerOf(x + 1, y);
               lines.push(
-                <line
-                  key={`h-${x}-${y}`}
-                  x1={cx}
-                  y1={cy}
-                  x2={r.cx}
-                  y2={r.cy}
-                  stroke="#1e293b"
-                  strokeWidth="2"
-                />
+                <line key={`h-${x}-${y}`} x1={cx} y1={cy} x2={r.cx} y2={r.cy} stroke="#1e293b" strokeWidth="2" />
               );
             }
             if (y + 1 < rows) {
               const u = centerOf(x, y + 1);
               lines.push(
-                <line
-                  key={`v-${x}-${y}`}
-                  x1={cx}
-                  y1={cy}
-                  x2={u.cx}
-                  y2={u.cy}
-                  stroke="#1e293b"
-                  strokeWidth="2"
-                />
+                <line key={`v-${x}-${y}`} x1={cx} y1={cy} x2={u.cx} y2={u.cy} stroke="#1e293b" strokeWidth="2" />
               );
             }
             return lines;
           })
         )}
 
-        {/* PE tiles */}
         {Array.from({ length: rows }).map((_, y) =>
           Array.from({ length: cols }).map((__, x) => {
             const { cx, cy } = centerOf(x, y);
             const ops = instByCoord.get(`${x},${y}`) || [];
             const active = ops.length > 0;
             const anyPredTrue = ops.some((o) => o.pred);
-            const fill = !active
-              ? '#111827'
-              : anyPredTrue
-              ? '#0f2f4a'
-              : '#1f2433';
-            const stroke = !active
-              ? '#334155'
-              : anyPredTrue
-              ? '#38bdf8'
-              : '#94a3b8';
+            const fill = !active ? '#111827' : anyPredTrue ? '#0f2f4a' : '#1f2433';
+            const stroke = !active ? '#334155' : anyPredTrue ? '#38bdf8' : '#94a3b8';
 
             return (
               <g key={`pe-${x}-${y}`}>
@@ -188,16 +163,16 @@ function TraceCanvas({ trace, cycle }) {
                   y={cy - PE_SIZE / 2}
                   width={PE_SIZE}
                   height={PE_SIZE}
-                  rx={10}
+                  rx={9}
                   fill={fill}
                   stroke={stroke}
                   strokeWidth={active ? 2.5 : 1.2}
                 />
                 <text
-                  x={cx - PE_SIZE / 2 + 6}
-                  y={cy - PE_SIZE / 2 + 13}
+                  x={cx - PE_SIZE / 2 + 5}
+                  y={cy - PE_SIZE / 2 + 12}
                   fill="#64748b"
-                  fontSize="9"
+                  fontSize="8.5"
                   fontFamily="monospace"
                 >
                   ({x},{y})
@@ -207,10 +182,10 @@ function TraceCanvas({ trace, cycle }) {
                     <text
                       key={idx}
                       x={cx}
-                      y={cy + 4 + idx * 13}
+                      y={cy + 4 + idx * 12}
                       textAnchor="middle"
                       fill={o.pred ? '#e0f2fe' : '#94a3b8'}
-                      fontSize="10"
+                      fontSize="9.5"
                       fontWeight="700"
                       fontFamily="monospace"
                     >
@@ -223,7 +198,7 @@ function TraceCanvas({ trace, cycle }) {
                     y={cy + 4}
                     textAnchor="middle"
                     fill="#334155"
-                    fontSize="10"
+                    fontSize="9.5"
                     fontFamily="monospace"
                   >
                     IDLE
@@ -234,7 +209,6 @@ function TraceCanvas({ trace, cycle }) {
           })
         )}
 
-        {/* Active DataFlow arrows on this cycle */}
         {flows.map((f, idx) => {
           const s = centerOf(f.srcX, f.srcY);
           const d = centerOf(f.dstX, f.dstY);
@@ -261,10 +235,10 @@ function TraceCanvas({ trace, cycle }) {
                 markerEnd={`url(#zeonica-arrow-${f.pred ? 'true' : 'false'})`}
               />
               <rect
-                x={mx - 18}
-                y={my - 9}
-                width={36}
-                height={16}
+                x={mx - 16}
+                y={my - 8}
+                width={32}
+                height={15}
                 rx={4}
                 fill="#020617"
                 stroke={color}
@@ -275,7 +249,7 @@ function TraceCanvas({ trace, cycle }) {
                 y={my + 3}
                 textAnchor="middle"
                 fill={f.pred ? '#7dd3fc' : '#cbd5e1'}
-                fontSize="9.5"
+                fontSize="9"
                 fontWeight="700"
                 fontFamily="monospace"
               >
@@ -294,7 +268,7 @@ TraceCanvas.propTypes = {
   cycle: PropTypes.number.isRequired,
 };
 
-function SimulationTab({
+function ZeonicaSimPanel({
   projectId,
   latestMappingJob = null,
   currentBenchmark = null,
@@ -349,7 +323,6 @@ function SimulationTab({
     }
   }, []);
 
-  // Restore latest completed simulation job on mount/project switch
   useEffect(() => {
     let active = true;
     (async () => {
@@ -372,7 +345,6 @@ function SimulationTab({
     };
   }, [projectId, loadTrace]);
 
-  // Playback timer for cycle-by-cycle trace animation
   useEffect(() => {
     if (!playing || !traceData) return undefined;
     const maxC = Number(traceData.totalCycles || 0);
@@ -448,258 +420,231 @@ function SimulationTab({
   const comp = simResult?.comparison;
 
   return (
-    <Box
-      sx={{
-        height: '100%',
-        p: { xs: 1.5, md: 2 },
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1.5,
-        overflowY: 'auto',
-      }}
-    >
+    <Paper variant="outlined" sx={{ p: 1.5, mb: 1.5 }}>
+      {/* Header & Controls */}
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1}
+        justifyContent="space-between"
+        alignItems={{ xs: 'stretch', sm: 'center' }}
+      >
+        <Box>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Typography variant="subtitle2" fontWeight="bold">
+              Zeonica Dataflow Simulation
+            </Typography>
+            <Link
+              href="https://github.com/sarchlab/zeonica"
+              target="_blank"
+              rel="noopener noreferrer"
+              underline="hover"
+              sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.35, fontSize: 12 }}
+            >
+              sarchlab/zeonica
+              <OpenInNewIcon sx={{ fontSize: 13 }} />
+            </Link>
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            Cycle-accurate dataflow simulation of the mapped kernel validated against native C/C++ Golden.
+          </Typography>
+        </Box>
+
+        <Stack direction="row" spacing={1} alignItems="center">
+          {mappedBenchmarks.length > 0 && (
+            <FormControl size="small" sx={{ minWidth: 115 }}>
+              <InputLabel id="sim-bench-label">Kernel</InputLabel>
+              <Select
+                labelId="sim-bench-label"
+                label="Kernel"
+                value={selectedBench}
+                onChange={(e) => setSelectedBench(e.target.value)}
+                disabled={running}
+              >
+                {mappedBenchmarks.map((b) => (
+                  <MenuItem key={b} value={b}>{b}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          )}
+          <Tooltip title="Customize input arrays / scalars (optional JSON)">
+            <Button
+              variant="outlined"
+              size="small"
+              sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              startIcon={<TuneIcon />}
+              onClick={() => setShowInputs((v) => !v)}
+            >
+              Inputs
+            </Button>
+          </Tooltip>
+          <Button
+            variant="contained"
+            size="small"
+            sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            startIcon={running ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon />}
+            onClick={handleRunSimulation}
+            disabled={running || demoMode || mappedBenchmarks.length === 0}
+          >
+            {running ? `Simulating (${jobStage || 'zeonica'})...` : 'Run Simulation'}
+          </Button>
+        </Stack>
+      </Stack>
+
       {demoMode && (
-        <Alert severity="info">
-          Zeonica cycle-accurate simulation &amp; trace playback run in Local Docker Mode (`ghcr.io/tancheng/cgra-flow:local-web-ui`).
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+          Zeonica dataflow simulation runs in Local Docker Mode.
+        </Typography>
+      )}
+
+      {!demoMode && mappedBenchmarks.length === 0 && !simResult && (
+        <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 1 }}>
+          Map a kernel in <strong>2. Mapping</strong> first to run Zeonica simulation.
+        </Typography>
+      )}
+
+      <Collapse in={showInputs}>
+        <Box sx={{ mt: 1.25 }}>
+          <TextField
+            fullWidth
+            multiline
+            minRows={2}
+            size="small"
+            label="Optional Custom Inputs JSON (leave blank for auto-inferred inputs)"
+            placeholder='{"array_len": 8, "args": [{"values": [1,2,3,4,5,6,7,8]}, {"values": [10,20,30,40,50,60,70,80]}, {"values": [0,0,0,0,0,0,0,0]}, {"value": 3}]}'
+            value={customInputsJson}
+            onChange={(e) => setCustomInputsJson(e.target.value)}
+            error={Boolean(inputsError)}
+            helperText={inputsError || 'Pointer args are placed in shared memory separated by guard words.'}
+          />
+        </Box>
+      </Collapse>
+
+      {simError && (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {simError}
         </Alert>
       )}
 
-      {/* Control Bar */}
-      <Paper variant="outlined" sx={{ p: 1.5 }}>
-        <Stack
-          direction={{ xs: 'column', sm: 'row' }}
-          spacing={1.5}
-          alignItems={{ xs: 'stretch', sm: 'center' }}
-          justifyContent="space-between"
-        >
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
-            <Box>
-              <Typography variant="subtitle1" fontWeight="bold">
-                Zeonica Functional &amp; Cycle-Accurate Simulation
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Executes the Neura-mapped kernel on Zeonica and validates every memory word &amp; return value against native C/C++ Golden.
-              </Typography>
-            </Box>
-          </Stack>
-
-          <Stack direction="row" spacing={1} alignItems="center">
-            {mappedBenchmarks.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: 140 }}>
-                <InputLabel id="sim-bench-label">Mapped Kernel</InputLabel>
-                <Select
-                  labelId="sim-bench-label"
-                  label="Mapped Kernel"
-                  value={selectedBench}
-                  onChange={(e) => setSelectedBench(e.target.value)}
-                  disabled={running}
-                >
-                  {mappedBenchmarks.map((b) => (
-                    <MenuItem key={b} value={b}>{b}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            )}
-
-            <Tooltip title="Customize input arrays / scalars (optional JSON)">
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<TuneIcon />}
-                onClick={() => setShowInputs((v) => !v)}
-              >
-                Inputs
-              </Button>
-            </Tooltip>
-
-            <Button
-              variant="contained"
-              size="small"
-              startIcon={running ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon />}
-              onClick={handleRunSimulation}
-              disabled={running || demoMode || mappedBenchmarks.length === 0}
-            >
-              {running ? `Running (${jobStage || 'zeonica'})...` : 'Run Zeonica Simulation'}
-            </Button>
-          </Stack>
-        </Stack>
-
-        {mappedBenchmarks.length === 0 && !simResult && (
-          <Alert severity="warning" sx={{ mt: 1.5 }}>
-            No mapped kernel found yet. Go to <strong>2. Mapping</strong> and map a built-in benchmark or custom C/C++ file first.
-          </Alert>
-        )}
-
-        <Collapse in={showInputs}>
-          <Box sx={{ mt: 1.5 }}>
-            <TextField
-              fullWidth
-              multiline
-              minRows={3}
-              size="small"
-              label="Optional Custom Inputs JSON (leave blank for auto-inferred inputs)"
-              placeholder='{"array_len": 8, "args": [{"values": [1,2,3,4,5,6,7,8]}, {"values": [10,20,30,40,50,60,70,80]}, {"values": [0,0,0,0,0,0,0,0]}, {"value": 3}]}'
-              value={customInputsJson}
-              onChange={(e) => setCustomInputsJson(e.target.value)}
-              error={Boolean(inputsError)}
-              helperText={inputsError || 'Pointer args are laid out automatically in shared memory with guard words.'}
-            />
-          </Box>
-        </Collapse>
-      </Paper>
-
-      {simError && <Alert severity="error">{simError}</Alert>}
-
-      {/* Summary Banner */}
+      {/* Results + Trace + Memory */}
       {simResult && comp && (
-        <Paper variant="outlined" sx={{ p: 1.5 }}>
-          <Stack direction="row" flexWrap="wrap" gap={1.25} alignItems="center">
+        <Box sx={{ mt: 1.25, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+          <Stack direction="row" flexWrap="wrap" gap={0.75} alignItems="center">
             <Chip
               icon={comp.passed ? <CheckCircleIcon /> : <ErrorIcon />}
-              label={comp.passed ? 'PASS vs C Golden' : 'MISMATCH vs C Golden'}
+              label={comp.passed ? 'PASS vs C Golden' : 'MISMATCH'}
               color={comp.passed ? 'success' : 'error'}
               size="small"
             />
             <Chip label={`Kernel: ${simResult.benchmark || simResult.kernel_name}`} size="small" variant="outlined" />
-            <Chip label={`Array: ${simResult.rows}×${simResult.columns}`} size="small" variant="outlined" />
-            <Chip label={`Compiled II: ${simResult.compiled_ii}`} size="small" variant="outlined" />
+            <Chip label={`${simResult.rows}×${simResult.columns}`} size="small" variant="outlined" />
+            <Chip label={`II: ${simResult.compiled_ii}`} size="small" variant="outlined" />
             <Chip label={`Cycles: ${simResult.cycles ?? '-'}`} size="small" color="primary" variant="outlined" />
             <Chip
-              label={`Sim Time: ${simResult.sim_wall_seconds != null ? `${(simResult.sim_wall_seconds * 1000).toFixed(1)} ms` : `${simResult.wall_seconds}s`}`}
+              label={simResult.sim_wall_seconds != null ? `${(simResult.sim_wall_seconds * 1000).toFixed(1)} ms` : `${simResult.wall_seconds}s`}
               size="small"
               variant="outlined"
             />
             {comp.return && (
               <Chip
-                label={`Return: ${comp.return.actual} (expected ${comp.return.expected})`}
+                label={`Return: ${comp.return.actual} (exp ${comp.return.expected})`}
                 size="small"
                 color={comp.return.passed ? 'success' : 'error'}
                 variant="outlined"
               />
             )}
             <Chip
-              label={comp.stray_writes?.length ? `Stray Writes: ${comp.stray_writes.length}` : 'Guard Words: Clean'}
+              label={comp.stray_writes?.length ? `Stray Writes: ${comp.stray_writes.length}` : 'Guards: Clean'}
               size="small"
               color={comp.stray_writes?.length ? 'error' : 'default'}
               variant="outlined"
             />
           </Stack>
-        </Paper>
-      )}
 
-      {/* Main Split: Trace Player + Golden Memory Table */}
-      {(traceData || comp) && (
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: '1.15fr 0.85fr' },
-            gap: 1.5,
-            flex: 1,
-            minHeight: 0,
-          }}
-        >
-          {/* Left: Cycle-by-Cycle Trace Visualizer */}
-          <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="subtitle2" fontWeight="bold">
-                Zeonica Cycle-by-Cycle Execution Trace
-              </Typography>
-              {traceData && (
-                <Typography variant="caption" color="text.secondary" fontFamily="monospace">
-                  Cycle {cycle} / {maxCycle} ({traceData.events?.length || 0} events{traceData.truncated ? ', capped' : ''})
+          {traceData && (
+            <Box>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
+                <Typography variant="caption" fontWeight="bold" color="text.secondary">
+                  Cycle-by-Cycle Execution Trace
                 </Typography>
-              )}
-            </Stack>
-
-            {traceData ? (
-              <>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <IconButton size="small" onClick={() => { setPlaying(false); setCycle(0); }}>
-                    <ReplayIcon fontSize="small" />
-                  </IconButton>
-                  <IconButton size="small" onClick={() => { setPlaying(false); setCycle((c) => Math.max(0, c - 1)); }}>
-                    <SkipPreviousIcon fontSize="small" />
-                  </IconButton>
-                  <IconButton
+                <Typography variant="caption" color="text.secondary" fontFamily="monospace">
+                  Cycle {cycle} / {maxCycle} ({traceData.events?.length || 0} events)
+                </Typography>
+              </Stack>
+              <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.75 }}>
+                <IconButton size="small" onClick={() => { setPlaying(false); setCycle(0); }}>
+                  <ReplayIcon fontSize="small" />
+                </IconButton>
+                <IconButton size="small" onClick={() => { setPlaying(false); setCycle((c) => Math.max(0, c - 1)); }}>
+                  <SkipPreviousIcon fontSize="small" />
+                </IconButton>
+                <IconButton size="small" color="primary" onClick={() => setPlaying((p) => !p)}>
+                  {playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+                </IconButton>
+                <IconButton size="small" onClick={() => { setPlaying(false); setCycle((c) => Math.min(maxCycle, c + 1)); }}>
+                  <SkipNextIcon fontSize="small" />
+                </IconButton>
+                <Slider
+                  size="small"
+                  min={0}
+                  max={Math.max(1, maxCycle)}
+                  value={cycle}
+                  onChange={(_, val) => { setPlaying(false); setCycle(Number(val)); }}
+                  sx={{ flex: 1, mx: 1 }}
+                />
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <SpeedIcon fontSize="small" color="action" />
+                  <Select
                     size="small"
-                    color="primary"
-                    onClick={() => setPlaying((p) => !p)}
+                    value={speedMs}
+                    onChange={(e) => setSpeedMs(Number(e.target.value))}
+                    sx={{ fontSize: 11, height: 26 }}
                   >
-                    {playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
-                  </IconButton>
-                  <IconButton size="small" onClick={() => { setPlaying(false); setCycle((c) => Math.min(maxCycle, c + 1)); }}>
-                    <SkipNextIcon fontSize="small" />
-                  </IconButton>
-                  <Slider
-                    size="small"
-                    min={0}
-                    max={Math.max(1, maxCycle)}
-                    value={cycle}
-                    onChange={(_, val) => { setPlaying(false); setCycle(Number(val)); }}
-                    sx={{ flex: 1, mx: 1 }}
-                  />
-                  <Stack direction="row" spacing={0.5} alignItems="center">
-                    <SpeedIcon fontSize="small" color="action" />
-                    <Select
-                      size="small"
-                      value={speedMs}
-                      onChange={(e) => setSpeedMs(Number(e.target.value))}
-                      sx={{ fontSize: 12, height: 28 }}
-                    >
-                      <MenuItem value={800}>0.5x</MenuItem>
-                      <MenuItem value={400}>1x</MenuItem>
-                      <MenuItem value={200}>2x</MenuItem>
-                      <MenuItem value={80}>5x</MenuItem>
-                    </Select>
-                  </Stack>
+                    <MenuItem value={800}>0.5x</MenuItem>
+                    <MenuItem value={400}>1x</MenuItem>
+                    <MenuItem value={200}>2x</MenuItem>
+                    <MenuItem value={80}>5x</MenuItem>
+                  </Select>
                 </Stack>
+              </Stack>
+              <TraceCanvas trace={traceData} cycle={cycle} />
+            </Box>
+          )}
 
-                <TraceCanvas trace={traceData} cycle={cycle} />
-              </>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                Run simulation to inspect cycle-by-cycle PE operations and inter-PE dataflow packets.
+          {comp.arrays?.length > 0 && (
+            <Box>
+              <Divider sx={{ mb: 0.75 }} />
+              <Typography variant="caption" fontWeight="bold" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
+                Shared Memory vs C Golden
               </Typography>
-            )}
-          </Paper>
-
-          {/* Right: Shared Memory & Golden Comparison */}
-          <Paper variant="outlined" sx={{ p: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <Typography variant="subtitle2" fontWeight="bold">
-              Shared Memory vs C Golden
-            </Typography>
-            <Divider />
-            {comp?.arrays?.length ? (
               <TableContainer>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>Array</TableCell>
-                      <TableCell>Base</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell>Values (first 8)</TableCell>
+                      <TableCell sx={{ py: 0.5 }}>Array</TableCell>
+                      <TableCell sx={{ py: 0.5 }}>Base</TableCell>
+                      <TableCell sx={{ py: 0.5 }}>Status</TableCell>
+                      <TableCell sx={{ py: 0.5 }}>Values (first 8)</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {comp.arrays.map((arr) => (
                       <TableRow key={arr.name}>
-                        <TableCell sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                        <TableCell sx={{ py: 0.5, fontFamily: 'monospace', fontWeight: 600 }}>
                           {arr.name}
                           {arr.modified && (
-                            <Chip label="out" size="small" color="info" sx={{ ml: 0.5, height: 18, fontSize: 10 }} />
+                            <Chip label="out" size="small" color="info" sx={{ ml: 0.5, height: 16, fontSize: 10 }} />
                           )}
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace' }}>#{arr.base}</TableCell>
-                        <TableCell>
+                        <TableCell sx={{ py: 0.5, fontFamily: 'monospace' }}>#{arr.base}</TableCell>
+                        <TableCell sx={{ py: 0.5 }}>
                           <Chip
                             label={arr.passed ? 'PASS' : `${arr.mismatches?.length || 0} diff`}
                             color={arr.passed ? 'success' : 'error'}
                             size="small"
-                            sx={{ height: 20, fontSize: 11 }}
+                            sx={{ height: 18, fontSize: 10 }}
                           />
                         </TableCell>
-                        <TableCell sx={{ fontFamily: 'monospace', fontSize: 11 }}>
+                        <TableCell sx={{ py: 0.5, fontFamily: 'monospace', fontSize: 11 }}>
                           <div>exp: [{(arr.expected_preview || []).slice(0, 8).join(', ')}]</div>
                           <div style={{ color: arr.passed ? '#4ade80' : '#f87171' }}>
                             got: [{(arr.actual_preview || []).slice(0, 8).join(', ')}]
@@ -710,23 +655,19 @@ function SimulationTab({
                   </TableBody>
                 </Table>
               </TableContainer>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                No array memory comparison available yet.
-              </Typography>
-            )}
-          </Paper>
+            </Box>
+          )}
         </Box>
       )}
-    </Box>
+    </Paper>
   );
 }
 
-SimulationTab.propTypes = {
+ZeonicaSimPanel.propTypes = {
   projectId: PropTypes.string,
   latestMappingJob: PropTypes.object,
   currentBenchmark: PropTypes.string,
   demoMode: PropTypes.bool,
 };
 
-export default SimulationTab;
+export default ZeonicaSimPanel;
