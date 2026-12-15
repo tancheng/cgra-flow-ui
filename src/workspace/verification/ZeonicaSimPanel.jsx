@@ -525,6 +525,12 @@ function ZeonicaSimPanel({
         </Alert>
       )}
 
+      {simResult && selectedBench && simResult.benchmark && simResult.benchmark !== selectedBench && !running && (
+        <Alert severity="info" sx={{ mt: 1, py: 0.25, fontSize: '0.8rem' }}>
+          Showing previous simulation for <strong>{simResult.benchmark}</strong>. Click <strong>Run Simulation</strong> to simulate <strong>{selectedBench}</strong>.
+        </Alert>
+      )}
+
       {/* Results + Trace + Memory */}
       {simResult && comp && (
         <Box sx={{ mt: 1.25, display: 'flex', flexDirection: 'column', gap: 1.25 }}>

@@ -233,6 +233,21 @@ function TestsPanel({
   const kernelPassCount = kernelCases.filter((c) => c.status === 'pass').length;
   const kernelFailCount = kernelCases.filter((c) => c.status === 'fail').length;
 
+  // Always show one dedicated row per mapped kernel (merging live/completed results by name)
+  const displayKernelRows = useMemo(() => {
+    const byName = new Map(kernelCases.map((c) => [c.benchmark, c]));
+    const rows = targetKernels.map(
+      (k) => byName.get(k) || { benchmark: k, status: 'idle' }
+    );
+    // Include any historical completed cases not in current targetKernels
+    for (const kc of kernelCases) {
+      if (!targetKernels.includes(kc.benchmark)) {
+        rows.push(kc);
+      }
+    }
+    return rows;
+  }, [targetKernels, kernelCases]);
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {/* Single unified Run Tests button */}
@@ -258,22 +273,23 @@ function TestsPanel({
         </Tooltip>
       </Box>
 
-      {/* Box 1: Mapped Kernel RTL Verification (supports multiple mapped kernels) */}
+      {/* Box 1: Mapped Kernel RTL Verification (one dedicated row per mapped kernel) */}
       <Paper variant="outlined" sx={{ p: 1.5 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.75} sx={{ mb: 0.5 }}>
           <Typography variant="subtitle2" fontWeight="bold">
             Mapped Kernel RTL Verification (VectorCGRA vs C Golden)
           </Typography>
           {targetKernels.length > 0 && (
-            <Stack direction="row" spacing={0.5} flexWrap="wrap">
-              {targetKernels.map((k) => (
-                <Chip key={k} label={k} size="small" variant="outlined" sx={{ height: 22, fontSize: 11 }} />
-              ))}
-            </Stack>
+            <Chip
+              label={`${targetKernels.length} ${targetKernels.length === 1 ? 'kernel' : 'kernels'}`}
+              size="small"
+              variant="outlined"
+              sx={{ height: 22, fontSize: 11 }}
+            />
           )}
         </Stack>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-          Automatically runs all mapped kernels (e.g. <code>fir</code>, multi-benchmark selections, or uploaded C/C++) on VectorCGRA <code>CgraRTL</code> and verifies memory &amp; return value against C Golden.
+          Automatically runs each mapped kernel (e.g. <code>fir</code>, multi-benchmark selections, or uploaded C/C++) on VectorCGRA <code>CgraRTL</code> and verifies memory &amp; return value against C Golden.
         </Typography>
 
         {demoMode && (
@@ -282,7 +298,7 @@ function TestsPanel({
           </Typography>
         )}
 
-        {!demoMode && targetKernels.length === 0 && kernelCases.length === 0 && (
+        {!demoMode && displayKernelRows.length === 0 && (
           <Typography variant="caption" color="warning.main">
             No mapped kernels yet — map one or more kernels in <strong>2. Mapping</strong> to include them when clicking Run Tests.
           </Typography>
@@ -316,14 +332,14 @@ function TestsPanel({
           </Alert>
         )}
 
-        {kernelCases.length > 0 && (
+        {!demoMode && displayKernelRows.length > 0 && (
           <List dense disablePadding sx={{ overflow: 'auto', maxHeight: 280 }}>
-            {kernelCases.map((kc, idx) => {
+            {displayKernelRows.map((kc, idx) => {
               const comp = kc.comparison;
               return (
-                <ListItem key={kc.benchmark || idx} divider alignItems="flex-start" sx={{ px: 0.5 }}>
-                  <ListItemIcon sx={{ minWidth: 30, mt: 0.5 }}>
-                    <StatusIcon status={kc.status || 'pending'} />
+                <ListItem key={kc.benchmark || idx} divider alignItems="flex-start" sx={{ px: 0.5, py: 0.75 }}>
+                  <ListItemIcon sx={{ minWidth: 30, mt: 0.35 }}>
+                    <StatusIcon status={kc.status || 'idle'} />
                   </ListItemIcon>
                   <ListItemText
                     primary={
@@ -331,9 +347,19 @@ function TestsPanel({
                         <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem' }}>
                           {kc.benchmark}
                         </Typography>
+                        {kc.status === 'idle' && (
+                          <Typography variant="caption" color="text.secondary">
+                            Ready (click Run Tests)
+                          </Typography>
+                        )}
+                        {kc.status === 'pending' && (
+                          <Typography variant="caption" color="text.secondary">
+                            Queued…
+                          </Typography>
+                        )}
                         {kc.status === 'running' && (
                           <Typography variant="caption" color="text.secondary">
-                            ({kc.stage || 'vectorcgra_rtl'}…)
+                            Running ({kc.stage || 'vectorcgra_rtl'})…
                           </Typography>
                         )}
                         {kc.wall_seconds != null && (
