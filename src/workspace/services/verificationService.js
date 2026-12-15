@@ -200,7 +200,7 @@ export async function submitSimulateJob(
  */
 export async function submitVerifyKernelRtlJob(
   projectId,
-  { mappingJobId = null, benchmark = null, inputs = null, maxCycles = 1200 } = {}
+  { mappingJobId = null, benchmark = null, benchmarks = null, inputs = null, maxCycles = 1200 } = {}
 ) {
   const {
     data: { user }
@@ -215,6 +215,7 @@ export async function submitVerifyKernelRtlJob(
       status: 'queued',
       info: {
         ...(mappingJobId ? { mapping_job_id: mappingJobId } : {}),
+        ...(Array.isArray(benchmarks) && benchmarks.length > 0 ? { benchmarks } : {}),
         ...(benchmark ? { benchmark } : {}),
         ...(inputs ? { inputs } : {}),
         max_cycles: Number(maxCycles) || 1200,

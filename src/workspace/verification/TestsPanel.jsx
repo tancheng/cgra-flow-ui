@@ -40,6 +40,28 @@ StatusIcon.propTypes = {
   status: PropTypes.string.isRequired,
 };
 
+function normalizeKernelCases(info) {
+  if (!info) return [];
+  if (Array.isArray(info.cases) && info.cases.length > 0) {
+    return info.cases;
+  }
+  if (info.benchmark || info.kernel_name) {
+    const passed = Boolean(info.comparison?.passed ?? info.passed);
+    return [
+      {
+        benchmark: info.benchmark || info.kernel_name,
+        kernel_name: info.kernel_name,
+        status: passed ? 'pass' : 'fail',
+        passed,
+        cycles: info.cycles,
+        wall_seconds: info.wall_seconds,
+        comparison: info.comparison,
+      },
+    ];
+  }
+  return [];
+}
+
 function TestsPanel({
   projectId,
   demoMode = false,
@@ -55,24 +77,26 @@ function TestsPanel({
   const [errorMessage, setErrorMessage] = useState(null);
   const unsubscribeRef = useRef(null);
 
-  // Mapped kernel RTL verification state
+  // Mapped kernel RTL verification state (supports multiple mapped kernels)
   const [kernelStatus, setKernelStatus] = useState('idle'); // 'idle' | 'running' | 'done' | 'error'
-  const [kernelStage, setKernelStage] = useState('');
-  const [kernelResult, setKernelResult] = useState(null);
+  const [kernelCases, setKernelCases] = useState([]);
+  const [kernelTotal, setKernelTotal] = useState(0);
+  const [kernelCompleted, setKernelCompleted] = useState(0);
   const [kernelError, setKernelError] = useState(null);
   const kernelUnsubRef = useRef(null);
 
   const lastAutoTriggerRef = useRef(0);
 
-  // Pick the newly added/mapped kernel (prefer currentBenchmark, else first mapped kernel)
-  const targetKernel = useMemo(() => {
+  // Collect all successfully mapped kernels (put currentBenchmark first if present)
+  const targetKernels = useMemo(() => {
     const bm = latestMappingJob?.info?.benchmarks || {};
     const okNames = Object.entries(bm)
       .filter(([, v]) => v?.status === 'success')
       .map(([name]) => name);
-    if (okNames.length === 0) return null;
-    if (currentBenchmark && okNames.includes(currentBenchmark)) return currentBenchmark;
-    return okNames[0];
+    if (currentBenchmark && okNames.includes(currentBenchmark)) {
+      return [currentBenchmark, ...okNames.filter((n) => n !== currentBenchmark)];
+    }
+    return okNames;
   }, [latestMappingJob, currentBenchmark]);
 
   // Restore latest completed kernel RTL verification result on mount/project switch
@@ -83,7 +107,10 @@ function TestsPanel({
       const latest = await fetchLatestJob(projectId, 'verify_kernel_rtl');
       if (!active || !latest) return;
       if (latest.status === 'success' && latest.info) {
-        setKernelResult(latest.info);
+        const restored = normalizeKernelCases(latest.info);
+        setKernelCases(restored);
+        setKernelTotal(restored.length);
+        setKernelCompleted(restored.length);
         setKernelStatus('done');
       }
     })();
@@ -97,7 +124,6 @@ function TestsPanel({
   const handleRunTests = useCallback(async () => {
     if (!projectId) return;
 
-    // Cancel any previous subscriptions
     unsubscribeRef.current?.();
     unsubscribeRef.current = null;
     kernelUnsubRef.current?.();
@@ -141,48 +167,51 @@ function TestsPanel({
       });
     };
 
-    // 2. Automatically run mapped kernel (fir or custom uploaded kernel) on VectorCGRA RTL
-    const runMappedKernel = async () => {
-      if (demoMode || !targetKernel) return;
+    // 2. Automatically run ALL mapped kernels (built-in & custom) on VectorCGRA RTL
+    const runMappedKernels = async () => {
+      if (demoMode || targetKernels.length === 0) return;
       setKernelStatus('running');
-      setKernelStage('submitting');
+      setKernelCases(targetKernels.map((b) => ({ benchmark: b, status: 'pending' })));
+      setKernelTotal(targetKernels.length);
+      setKernelCompleted(0);
       setKernelError(null);
 
       let kJobId;
       try {
         kJobId = await submitVerifyKernelRtlJob(projectId, {
           mappingJobId: latestMappingJob?.id || null,
-          benchmark: targetKernel,
+          benchmarks: targetKernels,
         });
       } catch (err) {
         setKernelStatus('error');
-        setKernelStage('');
         setKernelError(err.message || 'Failed to submit mapped-kernel RTL verification.');
         return;
       }
 
       kernelUnsubRef.current = subscribeToJob(kJobId, ({ status: kStatus, result, error }) => {
-        if (kStatus === 'running') {
-          setKernelStage(result?.stage || 'vectorcgra_rtl');
-        } else if (kStatus === 'success') {
+        if (result) {
+          const nextCases = normalizeKernelCases(result);
+          if (nextCases.length > 0) setKernelCases(nextCases);
+          if (typeof result.total === 'number') setKernelTotal(result.total);
+          if (typeof result.completed === 'number') setKernelCompleted(result.completed);
+        }
+
+        if (kStatus === 'success') {
           kernelUnsubRef.current?.();
           kernelUnsubRef.current = null;
           setKernelStatus('done');
-          setKernelStage('');
-          setKernelResult(result || null);
         } else if (kStatus === 'failed') {
           kernelUnsubRef.current?.();
           kernelUnsubRef.current = null;
           setKernelStatus('error');
-          setKernelStage('');
           setKernelError(error || 'Mapped-kernel RTL verification failed.');
         }
       });
     };
 
     runPytest();
-    runMappedKernel();
-  }, [projectId, demoMode, targetKernel, latestMappingJob]);
+    runMappedKernels();
+  }, [projectId, demoMode, targetKernels, latestMappingJob]);
 
   useEffect(() => {
     if (autoTriggerKey > 0 && autoTriggerKey !== lastAutoTriggerRef.current && projectId) {
@@ -199,7 +228,10 @@ function TestsPanel({
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   const passCount = cases.filter((c) => c.status === 'pass').length;
   const failCount = cases.filter((c) => c.status === 'fail').length;
-  const kernelComp = kernelResult?.comparison;
+
+  const kernelPct = kernelTotal > 0 ? Math.round((kernelCompleted / kernelTotal) * 100) : 0;
+  const kernelPassCount = kernelCases.filter((c) => c.status === 'pass').length;
+  const kernelFailCount = kernelCases.filter((c) => c.status === 'fail').length;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -209,7 +241,7 @@ function TestsPanel({
           title={
             demoMode
               ? 'Runs pure-Python PyMTL3 RTL component simulation tests on the cloud runner'
-              : 'Runs both Mapped Kernel RTL verification (against C Golden) and the VectorCGRA pytest suite'
+              : 'Runs both Mapped Kernel RTL verification (for all mapped kernels against C Golden) and the VectorCGRA pytest suite'
           }
         >
           <span style={{ display: 'inline-block' }}>
@@ -226,18 +258,22 @@ function TestsPanel({
         </Tooltip>
       </Box>
 
-      {/* Box 1: Mapped Kernel RTL Verification */}
+      {/* Box 1: Mapped Kernel RTL Verification (supports multiple mapped kernels) */}
       <Paper variant="outlined" sx={{ p: 1.5 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.5 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.75} sx={{ mb: 0.5 }}>
           <Typography variant="subtitle2" fontWeight="bold">
             Mapped Kernel RTL Verification (VectorCGRA vs C Golden)
           </Typography>
-          {targetKernel && (
-            <Chip label={`Target: ${targetKernel}`} size="small" variant="outlined" />
+          {targetKernels.length > 0 && (
+            <Stack direction="row" spacing={0.5} flexWrap="wrap">
+              {targetKernels.map((k) => (
+                <Chip key={k} label={k} size="small" variant="outlined" sx={{ height: 22, fontSize: 11 }} />
+              ))}
+            </Stack>
           )}
         </Stack>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-          Automatically runs the mapped kernel (e.g. <code>fir</code> or uploaded custom C/C++) on VectorCGRA <code>CgraRTL</code> and verifies memory &amp; return value against C Golden.
+          Automatically runs all mapped kernels (e.g. <code>fir</code>, multi-benchmark selections, or uploaded C/C++) on VectorCGRA <code>CgraRTL</code> and verifies memory &amp; return value against C Golden.
         </Typography>
 
         {demoMode && (
@@ -246,53 +282,105 @@ function TestsPanel({
           </Typography>
         )}
 
-        {!demoMode && !targetKernel && kernelStatus === 'idle' && (
+        {!demoMode && targetKernels.length === 0 && kernelCases.length === 0 && (
           <Typography variant="caption" color="warning.main">
-            No mapped kernel yet — map <code>fir</code> or a custom C/C++ kernel in <strong>2. Mapping</strong> to include it when clicking Run Tests.
+            No mapped kernels yet — map one or more kernels in <strong>2. Mapping</strong> to include them when clicking Run Tests.
           </Typography>
         )}
 
-        {kernelStatus === 'running' && (
-          <Stack direction="row" spacing={1} alignItems="center">
-            <CircularProgress size={15} />
+        {(kernelStatus === 'running' || kernelStatus === 'done') && kernelTotal > 0 && (
+          <Box sx={{ mb: 1 }}>
+            <LinearProgress
+              variant="determinate"
+              value={kernelPct}
+              sx={{ height: 6, borderRadius: 1, mb: 0.5 }}
+            />
             <Typography variant="caption" color="text.secondary">
-              Running {targetKernel} on VectorCGRA RTL ({kernelStage || 'vectorcgra_rtl'})…
+              {kernelCompleted} / {kernelTotal} kernels ({kernelPct}%)
             </Typography>
-          </Stack>
+          </Box>
+        )}
+
+        {kernelStatus === 'done' && kernelCases.length > 0 && (
+          <Typography
+            variant="body2"
+            sx={{ mb: 0.75, fontWeight: 'bold', color: kernelFailCount === 0 ? 'success.main' : 'error.main' }}
+          >
+            {kernelPassCount} passed, {kernelFailCount} failed
+          </Typography>
         )}
 
         {kernelStatus === 'error' && kernelError && (
-          <Alert severity="error" sx={{ fontSize: '0.8rem' }}>
+          <Alert severity="error" sx={{ mb: 1, fontSize: '0.8rem' }}>
             {kernelError}
           </Alert>
         )}
 
-        {kernelResult && kernelComp && kernelStatus !== 'running' && (
-          <Stack direction="row" flexWrap="wrap" gap={0.75}>
-            <Chip
-              icon={kernelComp.passed ? <CheckCircleIcon /> : <ErrorIcon />}
-              label={kernelComp.passed ? 'RTL PASS vs C Golden' : 'RTL MISMATCH'}
-              color={kernelComp.passed ? 'success' : 'error'}
-              size="small"
-            />
-            <Chip label={`Kernel: ${kernelResult.benchmark || kernelResult.kernel_name}`} size="small" variant="outlined" />
-            <Chip label={`Complete Cycle: ${kernelResult.cycles ?? '-'}`} size="small" variant="outlined" />
-            <Chip label={`Wall: ${kernelResult.wall_seconds}s`} size="small" variant="outlined" />
-            {kernelComp.return && (
-              <Chip
-                label={`Return: ${kernelComp.return.actual} (exp ${kernelComp.return.expected})`}
-                size="small"
-                color={kernelComp.return.passed ? 'success' : 'error'}
-                variant="outlined"
-              />
-            )}
-            <Chip
-              label={`Memory Diffs: ${kernelComp.mismatched_words ?? 0}`}
-              size="small"
-              color={kernelComp.mismatched_words ? 'error' : 'success'}
-              variant="outlined"
-            />
-          </Stack>
+        {kernelCases.length > 0 && (
+          <List dense disablePadding sx={{ overflow: 'auto', maxHeight: 280 }}>
+            {kernelCases.map((kc, idx) => {
+              const comp = kc.comparison;
+              return (
+                <ListItem key={kc.benchmark || idx} divider alignItems="flex-start" sx={{ px: 0.5 }}>
+                  <ListItemIcon sx={{ minWidth: 30, mt: 0.5 }}>
+                    <StatusIcon status={kc.status || 'pending'} />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={
+                      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                        <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.8rem' }}>
+                          {kc.benchmark}
+                        </Typography>
+                        {kc.status === 'running' && (
+                          <Typography variant="caption" color="text.secondary">
+                            ({kc.stage || 'vectorcgra_rtl'}…)
+                          </Typography>
+                        )}
+                        {kc.wall_seconds != null && (
+                          <Typography variant="caption" color="text.secondary">
+                            {kc.wall_seconds}s
+                          </Typography>
+                        )}
+                      </Stack>
+                    }
+                    secondary={
+                      kc.error ? (
+                        <Typography variant="caption" color="error.main">
+                          {kc.error}
+                        </Typography>
+                      ) : comp ? (
+                        <Stack direction="row" flexWrap="wrap" gap={0.5} sx={{ mt: 0.5 }}>
+                          <Chip
+                            label={comp.passed ? 'PASS vs C Golden' : 'MISMATCH'}
+                            color={comp.passed ? 'success' : 'error'}
+                            size="small"
+                            sx={{ height: 20, fontSize: 10.5 }}
+                          />
+                          <Chip label={`Cycles: ${kc.cycles ?? '-'}`} size="small" variant="outlined" sx={{ height: 20, fontSize: 10.5 }} />
+                          {comp.return && (
+                            <Chip
+                              label={`Ret: ${comp.return.actual} (exp ${comp.return.expected})`}
+                              color={comp.return.passed ? 'success' : 'error'}
+                              size="small"
+                              variant="outlined"
+                              sx={{ height: 20, fontSize: 10.5 }}
+                            />
+                          )}
+                          <Chip
+                            label={`Mem diffs: ${comp.mismatched_words ?? 0}`}
+                            color={comp.mismatched_words ? 'error' : 'success'}
+                            size="small"
+                            variant="outlined"
+                            sx={{ height: 20, fontSize: 10.5 }}
+                          />
+                        </Stack>
+                      ) : null
+                    }
+                  />
+                </ListItem>
+              );
+            })}
+          </List>
         )}
       </Paper>
 
