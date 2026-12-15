@@ -152,6 +152,7 @@ function KernelRtlVerifyPanel({
             variant="contained"
             size="small"
             color="secondary"
+            sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             startIcon={running ? <CircularProgress size={16} color="inherit" /> : <MemoryIcon />}
             onClick={handleRun}
             disabled={running || demoMode || mappedBenchmarks.length === 0}

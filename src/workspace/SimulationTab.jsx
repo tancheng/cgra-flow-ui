@@ -56,12 +56,19 @@ function TraceCanvas({ trace, cycle }) {
     for (const ev of events) {
       if (ev.cycle !== cycle) continue;
       if (ev.type === 'inst') {
-        const key = `${ev.x},${ev.y}`;
+        const key = `${ev.x ?? 0},${ev.y ?? 0}`;
         const prev = instMap.get(key) || [];
         prev.push(ev);
         instMap.set(key, prev);
       } else if (ev.type === 'dataflow') {
-        flowList.push(ev);
+        flowList.push({
+          ...ev,
+          srcX: Number(ev.srcX ?? 0),
+          srcY: Number(ev.srcY ?? 0),
+          dstX: Number(ev.dstX ?? 0),
+          dstY: Number(ev.dstY ?? 0),
+          data: ev.data ?? 0,
+        });
       }
     }
     return { instByCoord: instMap, flows: flowList };
