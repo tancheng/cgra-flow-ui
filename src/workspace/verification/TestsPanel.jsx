@@ -114,6 +114,32 @@ function TestsPanel({
         setKernelTotal(restored.length);
         setKernelCompleted(restored.length);
         setKernelStatus('done');
+      } else if (latest.status === 'queued' || latest.status === 'running') {
+        const restored = normalizeKernelCases(latest.info);
+        if (restored.length > 0) setKernelCases(restored);
+        if (typeof latest.info?.total === 'number') setKernelTotal(latest.info.total);
+        if (typeof latest.info?.completed === 'number') setKernelCompleted(latest.info.completed);
+        setKernelStatus('running');
+        kernelUnsubRef.current?.();
+        kernelUnsubRef.current = subscribeToJob(latest.id, ({ status: kStatus, result, error }) => {
+          if (!active) return;
+          if (result) {
+            const nextCases = normalizeKernelCases(result);
+            if (nextCases.length > 0) setKernelCases(nextCases);
+            if (typeof result.total === 'number') setKernelTotal(result.total);
+            if (typeof result.completed === 'number') setKernelCompleted(result.completed);
+          }
+          if (kStatus === 'success') {
+            kernelUnsubRef.current?.();
+            kernelUnsubRef.current = null;
+            setKernelStatus('done');
+          } else if (kStatus === 'failed') {
+            kernelUnsubRef.current?.();
+            kernelUnsubRef.current = null;
+            setKernelStatus('error');
+            setKernelError(error || 'Mapped-kernel RTL verification failed.');
+          }
+        });
       }
     })();
     return () => {

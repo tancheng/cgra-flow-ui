@@ -349,6 +349,31 @@ function ZeonicaSimPanel({
         if (latest.info.traceUrl) {
           loadTrace(latest.info.traceUrl);
         }
+      } else if (latest.status === 'queued' || latest.status === 'running') {
+        setRunning(true);
+        setJobStage(latest.info?.stage || latest.status);
+        unsubRef.current?.();
+        unsubRef.current = subscribeToJob(latest.id, ({ status, result, error }) => {
+          if (!active) return;
+          if (status === 'running') {
+            setJobStage(result?.stage || 'running');
+          } else if (status === 'success') {
+            setRunning(false);
+            setJobStage('');
+            setSimResult(result || null);
+            if (result?.traceUrl) {
+              loadTrace(result.traceUrl);
+            }
+            unsubRef.current?.();
+            unsubRef.current = null;
+          } else if (status === 'failed') {
+            setRunning(false);
+            setJobStage('');
+            setSimError(error || 'Zeonica simulation failed.');
+            unsubRef.current?.();
+            unsubRef.current = null;
+          }
+        });
       }
     })();
     return () => {
