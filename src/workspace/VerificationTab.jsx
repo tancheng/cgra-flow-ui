@@ -29,7 +29,7 @@ function VerificationTab({
     >
       {demoMode && (
         <Alert severity="info" sx={{ py: { xs: 0.5, md: 1 } }}>
-          Online Demo Mode: Pure-Python PyMTL3 RTL component tests and low-memory SVerilog generation run on the cloud runner (recommended: 2x2 CGRA for SVerilog due to 512MB RAM limit). Zeonica simulation, mapped-kernel RTL verification, synthesis, and layout require a local Docker runner.
+          Online Demo Mode: Zeonica dataflow simulation, pure-Python PyMTL3 RTL component tests, and low-memory SVerilog generation run on the cloud runner (recommended: 2x2 CGRA for SVerilog due to 512MB RAM limit). Mapped-kernel VectorCGRA RTL verification, synthesis, and layout require a local Docker runner.
         </Alert>
       )}
       <Grid container spacing={2} sx={{ flex: { xs: '0 0 auto', md: 1 }, minHeight: 0 }}>

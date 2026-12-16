@@ -6,6 +6,7 @@ import { executeMappingJob, executeVerilogGenerationJob } from './mappingExecuto
 import { executeRunTestsJob } from './testExecutor.js';
 import { executeSynthesisJob } from './synthesisExecutor.js';
 import { executeLayoutJob } from './layoutExecutor.js';
+import { executeSimulateJob } from './simulateExecutor.js';
 
 /**
  * Claim the next available job atomically.
@@ -151,17 +152,20 @@ export async function executeJobFake(job) {
  */
 export async function executeJob(job) {
   const executionMode = (process.env.RUNNER_EXECUTION_MODE || 'docker').toLowerCase();
-  const directSupportedTypes = new Set(['mapping', 'verilog-generation', 'run_tests']);
+  const directSupportedTypes = new Set(['mapping', 'simulate', 'verilog-generation', 'run_tests']);
   if (executionMode === 'direct' && !directSupportedTypes.has(job.type)) {
     throw new Error(
       `Job type "${job.type}" is not supported in online demo (direct) mode. ` +
-      'Mapping, PyMTL3 RTL tests, and SVerilog generation run on the cloud runner; use the local Docker runner for synthesis and layout.'
+      'Mapping, Zeonica simulation, PyMTL3 RTL tests, and SVerilog generation run on the cloud runner; use the local Docker runner for mapped-kernel RTL verification, synthesis, and layout.'
     );
   }
 
   switch (job.type) {
     case 'mapping':
       return await executeMappingJob(job);
+
+    case 'simulate':
+      return await executeSimulateJob(job);
 
     case 'verilog-generation':
       return await executeVerilogGenerationJob(job);

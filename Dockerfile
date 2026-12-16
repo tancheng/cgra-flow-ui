@@ -109,6 +109,19 @@ RUN set -euo pipefail; \
         --view-op-graph 2>&1 | sed -n '/^digraph G {/,/^}$/p' > "/opt/benchmarks/${b}/${b}_kernel.dot"; \
       test -s "/opt/benchmarks/${b}/${b}_kernel.dot"; \
     done; \
+    # Stage C/C++ sources and LLVM IR for built-in benchmarks (used by Zeonica simulation + C Golden)
+    cp /cgra/dataflow/test/benchmark/axpy/axpy_int.cpp /opt/benchmarks/axpy/source.cpp; \
+    cp "${BENCH_ROOT}/bicg/bicg.c" /opt/benchmarks/bicg/source.c; \
+    cp "${BENCH_ROOT}/fft/fft_int.c" /opt/benchmarks/fft/source.c; \
+    cp "${BENCH_ROOT}/fir/fir_int.cpp" /opt/benchmarks/fir/source.cpp; \
+    cp "${BENCH_ROOT}/gemm/gemm_int.c" /opt/benchmarks/gemm/source.c; \
+    cp /cgra/dataflow/test/benchmark/gemv/gemv_int.cpp /opt/benchmarks/gemv/source.cpp; \
+    cp "${BENCH_ROOT}/histogram/histogram.cpp" /opt/benchmarks/histogram/source.cpp; \
+    cp "${BENCH_ROOT}/relu/relu.c" /opt/benchmarks/relu/source.c; \
+    cp "${BENCH_ROOT}/spmv/spmv.c" /opt/benchmarks/spmv/source.c; \
+    for b in axpy bicg fft fir gemm gemv histogram relu spmv; do \
+      cp "/tmp/${b}-full.ll" "/opt/benchmarks/${b}/kernel-full.ll"; \
+    done; \
     cp /cgra/dataflow/test/arch_spec/architecture.yaml /opt/benchmarks/default_architecture.yaml; \
     rm -f /tmp/*.ll; \
     # Stage stripped clang/llvm-extract/mlir-translate + clang builtin headers for custom .c/.cpp upload
@@ -129,6 +142,18 @@ RUN set -euo pipefail; \
     mkdir -p /opt/VectorCGRA; \
     tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
     ls -lh /opt/bin /opt/benchmarks/*/*
+
+# ============================================
+# Stage 1b: Build static zeonica-runner Go CLI
+# ============================================
+FROM golang:1.24-bookworm AS zeonica-builder
+
+WORKDIR /build
+RUN git clone --depth 1 https://github.com/sarchlab/zeonica.git /build/zeonica
+COPY runner/zeonica_runner/main.go /build/main.go
+RUN cd /build/zeonica \
+    && CGO_ENABLED=0 go build -ldflags="-s -w" -o /opt/zeonica-runner /build/main.go \
+    && ls -lh /opt/zeonica-runner
 
 # ============================================
 # Stage 2: Install Node 22 runner production dependencies
@@ -167,8 +192,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy Node 22 runtime binary
 COPY --from=node-deps /usr/local/bin/node /usr/local/bin/node
 
-# Copy stripped mlir-neura-opt, clang/llvm-extract/mlir-translate, private shared libs, precompiled benchmarks, and VectorCGRA Python env
+# Copy stripped mlir-neura-opt, clang/llvm-extract/mlir-translate, zeonica-runner, private shared libs, precompiled benchmarks, and VectorCGRA Python env
 COPY --from=extractor /opt/bin/ /usr/local/bin/
+COPY --from=zeonica-builder /opt/zeonica-runner /usr/local/bin/zeonica-runner
 COPY --from=extractor /opt/clang-lib/ /usr/local/lib/
 COPY --from=extractor /opt/lib/ /opt/lib/
 COPY --from=extractor /opt/benchmarks/ /opt/benchmarks/
@@ -180,6 +206,7 @@ ENV LD_LIBRARY_PATH=/opt/lib \
     RUNNER_MODE=real \
     RUNNER_EXECUTION_MODE=direct \
     MLIR_NEURA_OPT_PATH=/usr/local/bin/mlir-neura-opt \
+    ZEONICA_RUNNER_PATH=/usr/local/bin/zeonica-runner \
     DIRECT_BENCHMARKS_DIR=/opt/benchmarks \
     VECTORCGRA_ROOT=/cgra \
     VECTORCGRA_PYTHON_PATH=/cgra/venv/bin/python3 \
