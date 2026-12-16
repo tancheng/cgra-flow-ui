@@ -414,6 +414,7 @@ function TestsPanel({
                           {kc.backend && (
                             <Tooltip title={kc.fallback_reason || ''}>
                               <Chip
+                                tabIndex={kc.fallback_reason ? 0 : undefined}
                                 label={
                                   kc.backend === 'verilator'
                                     ? 'Verilator'

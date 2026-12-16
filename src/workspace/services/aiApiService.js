@@ -195,13 +195,17 @@ export const AGENT_TOOLS = [
 export function buildLiveContextMessage(architecture, mappingInfo) {
   const parts = [];
   if (architecture) {
-    const cgras = architecture.cgras || [];
+    const cgras = architecture.CGRAs || architecture.cgras || [];
     const c0 = cgras[0] || {};
+    const rows = c0.perCgraRows || c0.rows || architecture.cgraRows || 4;
+    const cols = c0.perCgraColumns || c0.columns || architecture.cgraColumns || 4;
+    const ctrlMem = c0.configMemoryEntries || c0.configMemSize || architecture.ctrlMemItems || 64;
+    const sramKB = c0.sramSizeKb || architecture.sramSizeKb || 4;
+    const topo = c0.intraTopology || architecture.intraTopology || architecture.cgraTopology || 'mesh';
     parts.push(
       `Current Workspace Architecture: multi_cgra=${architecture.multiCgraRows || 1}x${architecture.multiCgraColumns || 1}, ` +
-      `cgra0=${c0.rows || architecture.cgraRows || 4}x${c0.columns || architecture.cgraColumns || 4}, ` +
-      `bitwidth=${architecture.dataBitwidth || 16}, topology=${architecture.cgraTopology || 'mesh'}, ` +
-      `ctrlMem=${c0.configMemSize || architecture.ctrlMemItems || 64}, sramKB=${c0.sramSizeKb || architecture.sramSizeKb || 4}.`
+      `cgra0=${rows}x${cols}, bitwidth=${architecture.dataBitwidth || 16}, topology=${topo}, ` +
+      `ctrlMem=${ctrlMem}, sramKB=${sramKB}.`
     );
   }
   if (mappingInfo?.benchmarks) {
@@ -215,6 +219,8 @@ export function buildLiveContextMessage(architecture, mappingInfo) {
     if (summary) {
       parts.push(`Latest Mapping Results: ${summary}`);
     }
+  } else if (mappingInfo?.hasMapping && mappingInfo?.summary) {
+    parts.push(`Latest Mapping Results: ${mappingInfo.summary}`);
   }
   if (parts.length === 0) return null;
   return {
@@ -382,7 +388,8 @@ export async function runAgentLoop({
   ];
 
   try {
-    for (let step = 1; step <= maxSteps; step += 1) {
+    let remainingToolBudget = maxSteps;
+    for (let step = 1; step <= maxSteps && remainingToolBudget > 0; step += 1) {
       if (signal?.aborted) {
         onError?.('Agent stopped by user.');
         return;
@@ -436,18 +443,33 @@ export async function runAgentLoop({
           return;
         }
         const toolName = tc.function?.name;
+        if (remainingToolBudget <= 0) {
+          const skippedResult = { skipped: true, error: 'Reached max tool-execution budget.' };
+          loopMessages.push({
+            role: 'tool',
+            tool_call_id: tc.id,
+            name: toolName,
+            content: JSON.stringify(skippedResult),
+          });
+          continue;
+        }
+
         let parsedArgs = {};
+        let parseFailed = null;
         try {
           parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
         } catch (e) {
-          parsedArgs = { _parseError: e.message };
+          parseFailed = `Invalid tool arguments JSON: ${e.message}`;
         }
 
         const executor = toolExecutors[toolName];
         let toolResult;
-        if (!executor) {
+        if (parseFailed) {
+          toolResult = { error: parseFailed };
+        } else if (!executor) {
           toolResult = { error: `Tool '${toolName}' is not available in this mode.` };
         } else {
+          remainingToolBudget -= 1;
           try {
             toolResult = await executor(parsedArgs);
           } catch (execErr) {
@@ -455,7 +477,7 @@ export async function runAgentLoop({
           }
         }
 
-        onStep?.({ step, toolName, args: parsedArgs, result: toolResult });
+        onStep?.({ step: maxSteps - remainingToolBudget, toolName, args: parsedArgs, result: toolResult });
         loopMessages.push({
           role: 'tool',
           tool_call_id: tc.id,

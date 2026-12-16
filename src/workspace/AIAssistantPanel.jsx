@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   Box,
   TextField,
@@ -43,29 +43,53 @@ import {
   subscribeToJob
 } from './services/verificationService';
 
-function waitForJobCompletion(jobId, timeoutMs = 120000) {
+function waitForJobCompletion(jobId, timeoutMs = 120000, signal = null) {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(() => {
+    const finish = (fn, val) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       unsub();
-      reject(new Error(`Job ${jobId} timed out.`));
+      fn(val);
+    };
+    const onAbort = () => {
+      const err = new Error('Agent stopped by user.');
+      err.name = 'AbortError';
+      finish(reject, err);
+    };
+    const timer = setTimeout(() => {
+      finish(reject, new Error(`Job ${jobId} timed out.`));
     }, timeoutMs);
     const unsub = subscribeToJob(jobId, ({ status, result, error }) => {
-      if (settled) return;
       if (status === 'success') {
-        settled = true;
-        clearTimeout(timer);
-        unsub();
-        resolve({ status, info: result });
+        finish(resolve, { status, info: result });
       } else if (status === 'failed') {
-        settled = true;
-        clearTimeout(timer);
-        unsub();
-        resolve({ status, error: error || 'Job failed', info: result });
+        finish(resolve, { status, error: error || 'Job failed', info: result });
       }
     });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    // Guard against fast jobs completing during realtime subscription setup
+    supabase
+      .from('jobs')
+      .select('status, info, error_message')
+      .eq('id', jobId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        if (data.status === 'success') {
+          finish(resolve, { status: 'success', info: data.info });
+        } else if (data.status === 'failed') {
+          finish(resolve, { status: 'failed', error: data.error_message || 'Job failed', info: data.info });
+        }
+      })
+      .catch(() => {});
   });
 }
 
@@ -94,6 +118,16 @@ function AIAssistantPanel({
   const abortCtrlRef = useRef(null);
   const customKernelRef = useRef(customKernel);
   customKernelRef.current = customKernel;
+  const onSaveProjectRef = useRef(onSaveProject);
+  onSaveProjectRef.current = onSaveProject;
+  const onApplyConfigRef = useRef(onApplyConfig);
+  onApplyConfigRef.current = onApplyConfig;
+
+  useEffect(() => {
+    return () => {
+      abortCtrlRef.current?.abort();
+    };
+  }, []);
 
   // Config mode dialog state
   const [configDialogOpen, setConfigDialogOpen] = useState(false);
@@ -154,15 +188,25 @@ function AIAssistantPanel({
 
         const toolExecutors = {
           apply_architecture: async (args) => {
-            if (!onApplyConfig) return { error: 'Architecture editor callback unavailable.' };
-            onApplyConfig(args);
-            // Allow React state to flush before any follow-up save/mapping call
-            await new Promise((r) => setTimeout(r, 150));
+            if (!onApplyConfigRef.current) return { error: 'Architecture editor callback unavailable.' };
+            const rows = Number(args.cgra_rows);
+            const cols = Number(args.cgra_columns);
+            if (!Number.isInteger(rows) || rows < 2 || rows > 8 || !Number.isInteger(cols) || cols < 2 || cols > 8) {
+              return { error: `Invalid CGRA dimensions (${args.cgra_rows}x${args.cgra_columns}); rows and columns must be integers in 2..8.` };
+            }
+            const mRows = args.multi_cgra_rows != null ? Number(args.multi_cgra_rows) : 1;
+            const mCols = args.multi_cgra_columns != null ? Number(args.multi_cgra_columns) : 1;
+            if (!Number.isInteger(mRows) || mRows < 1 || mRows > 4 || !Number.isInteger(mCols) || mCols < 1 || mCols > 4) {
+              return { error: `Invalid multi-CGRA grid (${mRows}x${mCols}); must be integers in 1..4.` };
+            }
+            onApplyConfigRef.current(args);
+            // Allow React state & refs to flush before any follow-up save/mapping call
+            await new Promise((r) => setTimeout(r, 200));
             return {
               applied: true,
-              cgra_rows: args.cgra_rows,
-              cgra_columns: args.cgra_columns,
-              multi_cgra: `${args.multi_cgra_rows || 1}x${args.multi_cgra_columns || 1}`,
+              cgra_rows: rows,
+              cgra_columns: cols,
+              multi_cgra: `${mRows}x${mCols}`,
             };
           },
           set_custom_kernel: async ({ filename, content }) => {
@@ -175,8 +219,11 @@ function AIAssistantPanel({
           },
           run_mapping: async ({ benchmarks = ['fir'] }) => {
             if (!projectId) return { error: 'No active project.' };
-            if (onSaveProject) {
-              await onSaveProject();
+            if (onSaveProjectRef.current) {
+              const saved = await onSaveProjectRef.current();
+              if (saved === false) {
+                return { error: 'Failed to save updated architecture before mapping.' };
+              }
             }
             const { data: { user } } = await supabase.auth.getUser();
             const ck = customKernelRef.current;
@@ -197,7 +244,7 @@ function AIAssistantPanel({
               .single();
             if (error) return { error: error.message };
             lastMappingJobId = newJob.id;
-            const done = await waitForJobCompletion(newJob.id, 120000);
+            const done = await waitForJobCompletion(newJob.id, 120000, ctrl.signal);
             if (done.status !== 'success') return { status: 'failed', error: done.error };
             const bm = done.info?.benchmarks || {};
             const compact = {};
@@ -215,7 +262,7 @@ function AIAssistantPanel({
               benchmark: benchmark || null,
               enableTrace: true,
             });
-            const done = await waitForJobCompletion(simJobId, 120000);
+            const done = await waitForJobCompletion(simJobId, 120000, ctrl.signal);
             if (done.status !== 'success') return { status: 'failed', error: done.error };
             return {
               passed: done.info?.passed,
