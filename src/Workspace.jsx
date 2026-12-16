@@ -1096,6 +1096,9 @@ function Workspace() {
               availableBenchmarkNames={availableBenchmarkNames}
               currentBenchmark={currentBenchmark}
               onSelectBenchmark={handleDesignBenchmarkChange}
+              projectId={projectId}
+              onSaveProject={handleSaveToSupabase}
+              onSetCustomKernel={setCustomKernel}
               customKernel={customKernel}
               onUploadCustomKernel={handleUploadCustomKernel}
               onClearCustomKernel={handleClearCustomKernel}

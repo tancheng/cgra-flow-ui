@@ -35,7 +35,10 @@ function DesignTab({
   onSelectBenchmark,
   customKernel = null,
   onUploadCustomKernel,
-  onClearCustomKernel
+  onClearCustomKernel,
+  projectId = null,
+  onSaveProject = null,
+  onSetCustomKernel = null
 }) {
   const fileInputRef = useRef(null);
   const theme = useTheme();
@@ -180,6 +183,10 @@ function DesignTab({
               onApplyAIConfig={onApplyAIConfig}
               mappingInfo={mappingInfo}
               disabled={disabled}
+              projectId={projectId}
+              onSaveProject={onSaveProject}
+              customKernel={customKernel}
+              onSetCustomKernel={onSetCustomKernel}
             />
           </Box>
         )}

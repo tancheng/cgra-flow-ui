@@ -10,7 +10,11 @@ function SidePanel({
   onPropertyChange,
   onApplyAIConfig,
   mappingInfo,
-  disabled
+  disabled,
+  projectId = null,
+  onSaveProject = null,
+  customKernel = null,
+  onSetCustomKernel = null
 }) {
   const [activeTab, setActiveTab] = useState(0);
 
@@ -82,6 +86,10 @@ function SidePanel({
             architecture={architecture}
             onApplyConfig={onApplyAIConfig}
             mappingInfo={mappingInfo}
+            projectId={projectId}
+            onSaveProject={onSaveProject}
+            customKernel={customKernel}
+            onSetCustomKernel={onSetCustomKernel}
           />
         )}
       </Box>

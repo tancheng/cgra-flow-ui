@@ -13,8 +13,8 @@ export const AI_PROVIDERS = {
   },
   Gemini: {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    models: ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
-    defaultModel: 'gemini-2.0-flash',
+    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    defaultModel: 'gemini-2.5-flash',
     envKey: 'GEMINI_API_KEY'
   },
   Qwen: {
@@ -118,6 +118,111 @@ Design guidelines:
 
 Be concise. Answer in the same language as the user's question.`;
 
+export const AGENT_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'apply_architecture',
+      description: 'Apply a CGRA architecture configuration to the workspace canvas.',
+      parameters: {
+        type: 'object',
+        properties: {
+          cgra_rows: { type: 'integer', description: 'Per-CGRA PE rows (2-8)' },
+          cgra_columns: { type: 'integer', description: 'Per-CGRA PE columns (2-8)' },
+          multi_cgra_rows: { type: 'integer', description: 'Multi-CGRA grid rows (1-4)' },
+          multi_cgra_columns: { type: 'integer', description: 'Multi-CGRA grid columns (1-4)' },
+          configMemSize: { type: 'integer', description: 'Configuration memory entries (8-512)' },
+          data_spm_kb: { type: 'integer', description: 'Scratchpad memory size in KB (4-64)' },
+          fu_types: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'List of enabled FU types per tile (e.g., ["alu","mul","mem","cmp","sel","phi","constant","gep","return","grant"])'
+          }
+        },
+        required: ['cgra_rows', 'cgra_columns']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_mapping',
+      description: 'Compile and map one or more benchmarks (or the currently loaded custom C/C++ kernel) onto the current workspace architecture using Neura, returning compiled_ii, rec_mii, and res_mii.',
+      parameters: {
+        type: 'object',
+        properties: {
+          benchmarks: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Benchmark names to map, e.g. ["fir"] or ["my_kernel"]'
+          }
+        },
+        required: ['benchmarks']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_zeonica_simulation',
+      description: 'Run Zeonica cycle-accurate dataflow simulation and validate against native C/C++ Golden for a mapped benchmark.',
+      parameters: {
+        type: 'object',
+        properties: {
+          benchmark: { type: 'string', description: 'Mapped benchmark name to simulate' }
+        },
+        required: ['benchmark']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_custom_kernel',
+      description: 'Load a custom C or C++ kernel written or optimized by the assistant into the workspace so it can be mapped and simulated.',
+      parameters: {
+        type: 'object',
+        properties: {
+          filename: { type: 'string', description: 'Filename ending in .c or .cpp, e.g. "custom_axpy.cpp"' },
+          content: { type: 'string', description: 'Full standalone C/C++ source code of the kernel' }
+        },
+        required: ['filename', 'content']
+      }
+    }
+  }
+];
+
+export function buildLiveContextMessage(architecture, mappingInfo) {
+  const parts = [];
+  if (architecture) {
+    const cgras = architecture.cgras || [];
+    const c0 = cgras[0] || {};
+    parts.push(
+      `Current Workspace Architecture: multi_cgra=${architecture.multiCgraRows || 1}x${architecture.multiCgraColumns || 1}, ` +
+      `cgra0=${c0.rows || architecture.cgraRows || 4}x${c0.columns || architecture.cgraColumns || 4}, ` +
+      `bitwidth=${architecture.dataBitwidth || 16}, topology=${architecture.cgraTopology || 'mesh'}, ` +
+      `ctrlMem=${c0.configMemSize || architecture.ctrlMemItems || 64}, sramKB=${c0.sramSizeKb || architecture.sramSizeKb || 4}.`
+    );
+  }
+  if (mappingInfo?.benchmarks) {
+    const summary = Object.entries(mappingInfo.benchmarks)
+      .map(([name, b]) =>
+        b?.status === 'success'
+          ? `${name}: II=${b.compiled_ii} (RecMII=${b.rec_mii}, ResMII=${b.res_mii})`
+          : `${name}: FAILED (${b?.error || 'error'})`
+      )
+      .join('; ');
+    if (summary) {
+      parts.push(`Latest Mapping Results: ${summary}`);
+    }
+  }
+  if (parts.length === 0) return null;
+  return {
+    role: 'system',
+    content: `[Live Workspace Context]\n${parts.join('\n')}`
+  };
+}
+
 /**
  * Call OpenAI-compatible API
  * @param {Object} params - API call parameters
@@ -125,6 +230,8 @@ Be concise. Answer in the same language as the user's question.`;
  * @param {string} params.apiKey - API key for the provider
  * @param {string} params.model - Model to use
  * @param {Array} params.messages - Chat history messages
+ * @param {Object} [params.architecture] - Live workspace architecture
+ * @param {Object} [params.mappingInfo] - Latest mapping results
  * @param {Function} params.onSuccess - Success callback (response)
  * @param {Function} params.onError - Error callback (errorMessage)
  */
@@ -133,6 +240,8 @@ export async function callOpenAICompatibleApi({
   apiKey,
   model,
   messages,
+  architecture = null,
+  mappingInfo = null,
   onSuccess,
   onError
 }) {
@@ -149,9 +258,10 @@ export async function callOpenAICompatibleApi({
       return;
     }
 
-    // Prepare messages with system prompt
+    const liveCtx = buildLiveContextMessage(architecture, mappingInfo);
     const apiMessages = [
       { role: 'system', content: SYSTEM_PROMPT },
+      ...(liveCtx ? [liveCtx] : []),
       ...messages
     ];
 
@@ -224,4 +334,158 @@ export function getModelsForProvider(provider) {
  */
 export function getDefaultModelForProvider(provider) {
   return AI_PROVIDERS[provider]?.defaultModel || '';
+}
+
+const AGENT_SYSTEM_ADDENDUM = `
+
+## Closed-Loop Co-Design Agent Mode:
+You have access to live workspace tools:
+- \`apply_architecture\`: update the CGRA array dimensions, memory, and FU types on the canvas.
+- \`set_custom_kernel\`: write or modify a standalone C/C++ kernel and load it into the workspace.
+- \`run_mapping\`: run the real Neura compiler on the current architecture and inspect \`compiled_ii\`, \`rec_mii\`, and \`res_mii\`.
+- \`run_zeonica_simulation\`: run Zeonica cycle-accurate dataflow simulation and check PASS/FAIL vs C Golden + cycle count.
+
+When the user asks to design, optimize, explore, or verify a CGRA or kernel, call tools step by step (apply -> map -> inspect II/bottleneck -> refine if needed -> simulate) and report concrete measured numbers. Stop once the goal is met or after at most 5 steps.`;
+
+/**
+ * Run a bounded OpenAI-compatible tool-calling agent loop for closed-loop CGRA co-design.
+ */
+export async function runAgentLoop({
+  provider,
+  apiKey,
+  model,
+  messages,
+  architecture = null,
+  mappingInfo = null,
+  toolExecutors = {},
+  maxSteps = 5,
+  signal = null,
+  onStep = null,
+  onFinal = null,
+  onError = null,
+}) {
+  const providerConfig = AI_PROVIDERS[provider];
+  if (!providerConfig) {
+    onError?.(`Unknown provider: ${provider}`);
+    return;
+  }
+  if (!apiKey) {
+    onError?.(`API Key not set.\nPlease enter your ${providerConfig.envKey} in the API Key field.`);
+    return;
+  }
+
+  const liveCtx = buildLiveContextMessage(architecture, mappingInfo);
+  const loopMessages = [
+    { role: 'system', content: SYSTEM_PROMPT + AGENT_SYSTEM_ADDENDUM },
+    ...(liveCtx ? [liveCtx] : []),
+    ...messages,
+  ];
+
+  try {
+    for (let step = 1; step <= maxSteps; step += 1) {
+      if (signal?.aborted) {
+        onError?.('Agent stopped by user.');
+        return;
+      }
+
+      const response = await fetch(providerConfig.baseUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: loopMessages,
+          tools: AGENT_TOOLS,
+          tool_choice: 'auto',
+        }),
+        signal: signal || undefined,
+      });
+
+      if (!response.ok) {
+        let errorMessage = `HTTP ${response.status}`;
+        try {
+          const errJson = await response.json();
+          errorMessage = errJson?.error?.message || errorMessage;
+        } catch {
+          // ignore
+        }
+        onError?.(`API Error: ${errorMessage}`);
+        return;
+      }
+
+      const data = await response.json();
+      const msg = data?.choices?.[0]?.message;
+      if (!msg) {
+        onError?.('Empty response from model.');
+        return;
+      }
+
+      const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      loopMessages.push(msg);
+
+      if (toolCalls.length === 0) {
+        onFinal?.(msg.content || 'Done.');
+        return;
+      }
+
+      for (const tc of toolCalls) {
+        if (signal?.aborted) {
+          onError?.('Agent stopped by user.');
+          return;
+        }
+        const toolName = tc.function?.name;
+        let parsedArgs = {};
+        try {
+          parsedArgs = tc.function?.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch (e) {
+          parsedArgs = { _parseError: e.message };
+        }
+
+        const executor = toolExecutors[toolName];
+        let toolResult;
+        if (!executor) {
+          toolResult = { error: `Tool '${toolName}' is not available in this mode.` };
+        } else {
+          try {
+            toolResult = await executor(parsedArgs);
+          } catch (execErr) {
+            toolResult = { error: execErr.message || String(execErr) };
+          }
+        }
+
+        onStep?.({ step, toolName, args: parsedArgs, result: toolResult });
+        loopMessages.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          name: toolName,
+          content: JSON.stringify(toolResult),
+        });
+      }
+    }
+
+    // Reached maxSteps — request a concise final summary without further tools
+    const summaryResp = await fetch(providerConfig.baseUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model, messages: loopMessages }),
+      signal: signal || undefined,
+    });
+    if (summaryResp.ok) {
+      const sdata = await summaryResp.json();
+      onFinal?.(sdata?.choices?.[0]?.message?.content || 'Reached max agent steps.');
+    } else {
+      onFinal?.('Reached max agent steps.');
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      onError?.('Agent stopped.');
+    } else {
+      onError?.(`Error: ${error.message}`);
+    }
+  }
 }

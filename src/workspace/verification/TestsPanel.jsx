@@ -411,6 +411,15 @@ function TestsPanel({
                             size="small"
                             sx={{ height: 20, fontSize: 10.5 }}
                           />
+                          {kc.backend && (
+                            <Chip
+                              label={kc.backend === 'verilator' ? 'Verilator' : 'PyMTL3'}
+                              size="small"
+                              color={kc.backend === 'verilator' ? 'info' : 'default'}
+                              variant="outlined"
+                              sx={{ height: 20, fontSize: 10.5 }}
+                            />
+                          )}
                           <Chip label={`Cycles: ${kc.cycles ?? '-'}`} size="small" variant="outlined" sx={{ height: 20, fontSize: 10.5 }} />
                           {comp.return && (
                             <Chip
