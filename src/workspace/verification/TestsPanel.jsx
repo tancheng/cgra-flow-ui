@@ -412,13 +412,27 @@ function TestsPanel({
                             sx={{ height: 20, fontSize: 10.5 }}
                           />
                           {kc.backend && (
-                            <Chip
-                              label={kc.backend === 'verilator' ? 'Verilator' : 'PyMTL3'}
-                              size="small"
-                              color={kc.backend === 'verilator' ? 'info' : 'default'}
-                              variant="outlined"
-                              sx={{ height: 20, fontSize: 10.5 }}
-                            />
+                            <Tooltip title={kc.fallback_reason || ''}>
+                              <Chip
+                                label={
+                                  kc.backend === 'verilator'
+                                    ? 'Verilator'
+                                    : kc.fallback_reason
+                                      ? 'PyMTL3 (fallback)'
+                                      : 'PyMTL3'
+                                }
+                                size="small"
+                                color={
+                                  kc.backend === 'verilator'
+                                    ? 'info'
+                                    : kc.fallback_reason
+                                      ? 'warning'
+                                      : 'default'
+                                }
+                                variant="outlined"
+                                sx={{ height: 20, fontSize: 10.5 }}
+                              />
+                            </Tooltip>
                           )}
                           <Chip label={`Cycles: ${kc.cycles ?? '-'}`} size="small" variant="outlined" sx={{ height: 20, fontSize: 10.5 }} />
                           {comp.return && (
