@@ -145,6 +145,93 @@ export async function submitLayoutJob(projectId, sdcContent = null, mkContent = 
 }
 
 /**
+ * Submit a Zeonica cycle-accurate simulation job against C Golden.
+ *
+ * @param {string} projectId
+ * @param {object} options
+ * @param {string|null} [options.mappingJobId]
+ * @param {string|null} [options.benchmark]
+ * @param {object|null} [options.inputs]
+ * @param {boolean} [options.enableTrace=true]
+ * @returns {Promise<string>} The new job's ID
+ */
+export async function submitSimulateJob(
+  projectId,
+  { mappingJobId = null, benchmark = null, inputs = null, enableTrace = true } = {}
+) {
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+
+  const { data: newJob, error } = await supabase
+    .from('jobs')
+    .insert({
+      project_id: projectId,
+      user_id: user?.id,
+      type: 'simulate',
+      status: 'queued',
+      info: {
+        ...(mappingJobId ? { mapping_job_id: mappingJobId } : {}),
+        ...(benchmark ? { benchmark } : {}),
+        ...(inputs ? { inputs } : {}),
+        enable_trace: Boolean(enableTrace),
+      }
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to submit simulate job: ${error.message}`);
+  }
+
+  return newJob.id;
+}
+
+/**
+ * Submit a VectorCGRA RTL kernel verification job against C Golden.
+ *
+ * @param {string} projectId
+ * @param {object} options
+ * @param {string|null} [options.mappingJobId]
+ * @param {string|null} [options.benchmark]
+ * @param {object|null} [options.inputs]
+ * @param {number} [options.maxCycles=1200]
+ * @returns {Promise<string>} The new job's ID
+ */
+export async function submitVerifyKernelRtlJob(
+  projectId,
+  { mappingJobId = null, benchmark = null, benchmarks = null, inputs = null, maxCycles = 1200 } = {}
+) {
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+
+  const { data: newJob, error } = await supabase
+    .from('jobs')
+    .insert({
+      project_id: projectId,
+      user_id: user?.id,
+      type: 'verify_kernel_rtl',
+      status: 'queued',
+      info: {
+        ...(mappingJobId ? { mapping_job_id: mappingJobId } : {}),
+        ...(Array.isArray(benchmarks) && benchmarks.length > 0 ? { benchmarks } : {}),
+        ...(benchmark ? { benchmark } : {}),
+        ...(inputs ? { inputs } : {}),
+        max_cycles: Number(maxCycles) || 1200,
+      }
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to submit verify_kernel_rtl job: ${error.message}`);
+  }
+
+  return newJob.id;
+}
+
+/**
  * Fetch the most recent job of a given type for a project so long-running or
  * completed jobs (e.g. synthesis, layout) persist across tab switches and page
  * reloads.

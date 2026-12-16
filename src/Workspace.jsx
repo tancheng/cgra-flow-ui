@@ -74,7 +74,7 @@ const mainLayout = {
         children: [
           { type: 'tab', name: '1. Design', component: 'design' },
           { type: 'tab', name: '2. Mapping', component: 'mapping' },
-          { type: 'tab', name: '3. Verification', component: 'verification' },
+          { type: 'tab', name: '3. Simulation & Verification', component: 'verification' },
           { type: 'tab', name: '4. Layout', component: 'layout' },
           { type: 'tab', name: '5. Stats', component: 'stats' }
         ]
@@ -1128,6 +1128,8 @@ function Workspace() {
               demoMode={demoMode}
               autoTriggerKey={sverilogTriggerCount}
               testsAutoTriggerKey={testsTriggerCount}
+              latestMappingJob={latestMappingJob}
+              currentBenchmark={currentBenchmark}
             />
           );
         case 'layout':
@@ -1497,7 +1499,7 @@ function Workspace() {
               >
                 <Tab value="design" label="1. Design" />
                 <Tab value="mapping" label="2. Mapping" />
-                <Tab value="verification" label="3. Verification" />
+                <Tab value="verification" label="3. Simulation & Verification" />
                 <Tab value="layout" label="4. Layout" />
                 <Tab value="stats" label="5. Stats" />
               </Tabs>
