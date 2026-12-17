@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   Box,
   TextField,
@@ -18,31 +18,116 @@ import {
   DialogActions,
   Stack,
   CircularProgress,
-  Alert
+  Alert,
+  FormControlLabel,
+  Switch,
+  Chip
 } from '@mui/material';
 import SendIcon from '@mui/icons-material/Send';
+import StopIcon from '@mui/icons-material/Stop';
 import ClearIcon from '@mui/icons-material/Clear';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import { callOpenAICompatibleApi, AI_PROVIDERS } from './services/aiApiService';
+import {
+  callOpenAICompatibleApi,
+  runAgentLoop,
+  AI_PROVIDERS
+} from './services/aiApiService';
 import { extractCgraConfig } from './services/aiConfigExtractor';
+import { supabase } from '../lib/supabase';
+import {
+  submitSimulateJob,
+  subscribeToJob
+} from './services/verificationService';
 
-function AIAssistantPanel({ onApplyConfig, architecture, mappingInfo }) {
+function waitForJobCompletion(jobId, timeoutMs = 120000, signal = null) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      unsub();
+      fn(val);
+    };
+    const onAbort = () => {
+      const err = new Error('Agent stopped by user.');
+      err.name = 'AbortError';
+      finish(reject, err);
+    };
+    const timer = setTimeout(() => {
+      finish(reject, new Error(`Job ${jobId} timed out.`));
+    }, timeoutMs);
+    const unsub = subscribeToJob(jobId, ({ status, result, error }) => {
+      if (status === 'success') {
+        finish(resolve, { status, info: result });
+      } else if (status === 'failed') {
+        finish(resolve, { status, error: error || 'Job failed', info: result });
+      }
+    });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    // Guard against fast jobs completing during realtime subscription setup
+    supabase
+      .from('jobs')
+      .select('status, info, error_message')
+      .eq('id', jobId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        if (data.status === 'success') {
+          finish(resolve, { status: 'success', info: data.info });
+        } else if (data.status === 'failed') {
+          finish(resolve, { status: 'failed', error: data.error_message || 'Job failed', info: data.info });
+        }
+      })
+      .catch(() => {});
+  });
+}
+
+function AIAssistantPanel({
+  onApplyConfig,
+  architecture,
+  mappingInfo,
+  projectId = null,
+  onSaveProject = null,
+  customKernel = null,
+  onSetCustomKernel = null,
+}) {
   // Configuration state
   const [provider, setProvider] = useState('OpenAI');
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState(AI_PROVIDERS.OpenAI.defaultModel);
   const [configExpanded, setConfigExpanded] = useState(true);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [agentMode, setAgentMode] = useState(import.meta.env.VITE_LOCAL_MODE === 'true');
 
   // Chat state
   const [inputValue, setInputValue] = useState('');
   const [messages, setMessages] = useState([]);
   const [isThinking, setIsThinking] = useState(false);
   const chatHistoryRef = useRef([]);
+  const abortCtrlRef = useRef(null);
+  const customKernelRef = useRef(customKernel);
+  customKernelRef.current = customKernel;
+  const onSaveProjectRef = useRef(onSaveProject);
+  onSaveProjectRef.current = onSaveProject;
+  const onApplyConfigRef = useRef(onApplyConfig);
+  onApplyConfigRef.current = onApplyConfig;
+
+  useEffect(() => {
+    return () => {
+      abortCtrlRef.current?.abort();
+    };
+  }, []);
 
   // Config mode dialog state
   const [configDialogOpen, setConfigDialogOpen] = useState(false);
@@ -75,6 +160,10 @@ function AIAssistantPanel({ onApplyConfig, architecture, mappingInfo }) {
     });
   }, []);
 
+  const handleStopAgent = () => {
+    abortCtrlRef.current?.abort();
+  };
+
   // Handle sending message
   const handleSend = async () => {
     const userMessage = inputValue.trim();
@@ -89,14 +178,145 @@ function AIAssistantPanel({ onApplyConfig, architecture, mappingInfo }) {
 
     // Show thinking indicator
     setIsThinking(true);
-    addMessage('Thinking...');
+    addMessage(agentMode ? 'Agent exploring...' : 'Thinking...');
 
     try {
+      if (agentMode) {
+        const ctrl = new AbortController();
+        abortCtrlRef.current = ctrl;
+        let lastMappingJobId = null;
+
+        const toolExecutors = {
+          apply_architecture: async (args) => {
+            if (!onApplyConfigRef.current) return { error: 'Architecture editor callback unavailable.' };
+            const rows = Number(args.cgra_rows);
+            const cols = Number(args.cgra_columns);
+            if (!Number.isInteger(rows) || rows < 2 || rows > 8 || !Number.isInteger(cols) || cols < 2 || cols > 8) {
+              return { error: `Invalid CGRA dimensions (${args.cgra_rows}x${args.cgra_columns}); rows and columns must be integers in 2..8.` };
+            }
+            const mRows = args.multi_cgra_rows != null ? Number(args.multi_cgra_rows) : 1;
+            const mCols = args.multi_cgra_columns != null ? Number(args.multi_cgra_columns) : 1;
+            if (!Number.isInteger(mRows) || mRows < 1 || mRows > 4 || !Number.isInteger(mCols) || mCols < 1 || mCols > 4) {
+              return { error: `Invalid multi-CGRA grid (${mRows}x${mCols}); must be integers in 1..4.` };
+            }
+            onApplyConfigRef.current(args);
+            // Allow React state & refs to flush before any follow-up save/mapping call
+            await new Promise((r) => setTimeout(r, 200));
+            return {
+              applied: true,
+              cgra_rows: rows,
+              cgra_columns: cols,
+              multi_cgra: `${mRows}x${mCols}`,
+            };
+          },
+          set_custom_kernel: async ({ filename, content }) => {
+            if (!filename || !content) return { error: 'Both filename and content are required.' };
+            const name = filename.replace(/\.[^.]+$/, '');
+            const ck = { name, filename, content };
+            customKernelRef.current = ck;
+            onSetCustomKernel?.(ck);
+            return { loaded: true, name, filename, bytes: content.length };
+          },
+          run_mapping: async ({ benchmarks = ['fir'] }) => {
+            if (!projectId) return { error: 'No active project.' };
+            if (onSaveProjectRef.current) {
+              const saved = await onSaveProjectRef.current();
+              if (saved === false) {
+                return { error: 'Failed to save updated architecture before mapping.' };
+              }
+            }
+            const { data: { user } } = await supabase.auth.getUser();
+            const ck = customKernelRef.current;
+            const infoPayload = {
+              benchmarks: Array.isArray(benchmarks) && benchmarks.length ? benchmarks : ['fir'],
+              ...(ck ? { custom_kernel: ck } : {}),
+            };
+            const { data: newJob, error } = await supabase
+              .from('jobs')
+              .insert({
+                project_id: projectId,
+                user_id: user?.id,
+                type: 'mapping',
+                status: 'queued',
+                info: infoPayload,
+              })
+              .select()
+              .single();
+            if (error) return { error: error.message };
+            lastMappingJobId = newJob.id;
+            const done = await waitForJobCompletion(newJob.id, 120000, ctrl.signal);
+            if (done.status !== 'success') return { status: 'failed', error: done.error };
+            const bm = done.info?.benchmarks || {};
+            const compact = {};
+            for (const [k, v] of Object.entries(bm)) {
+              compact[k] = v?.status === 'success'
+                ? { status: 'success', compiled_ii: v.compiled_ii, rec_mii: v.rec_mii, res_mii: v.res_mii }
+                : { status: 'failed', error: v?.error };
+            }
+            return { mapping_job_id: newJob.id, benchmarks: compact };
+          },
+          run_zeonica_simulation: async ({ benchmark }) => {
+            if (!projectId) return { error: 'No active project.' };
+            const simJobId = await submitSimulateJob(projectId, {
+              mappingJobId: lastMappingJobId,
+              benchmark: benchmark || null,
+              enableTrace: true,
+            });
+            const done = await waitForJobCompletion(simJobId, 120000, ctrl.signal);
+            if (done.status !== 'success') return { status: 'failed', error: done.error };
+            return {
+              passed: done.info?.passed,
+              cycles: done.info?.cycles,
+              sim_wall_seconds: done.info?.sim_wall_seconds,
+              return: done.info?.comparison?.return,
+              mismatched_words: done.info?.comparison?.mismatched_words,
+            };
+          },
+        };
+
+        await runAgentLoop({
+          provider,
+          apiKey,
+          model,
+          messages: chatHistoryRef.current,
+          architecture,
+          mappingInfo,
+          toolExecutors,
+          maxSteps: 5,
+          signal: ctrl.signal,
+          onStep: ({ step, toolName, args, result }) => {
+            const summary = `🔧 Step ${step}: \`${toolName}(${JSON.stringify(args).slice(0, 120)})\`\n→ ${JSON.stringify(result).slice(0, 260)}`;
+            setMessages((prev) => {
+              const copy = [...prev];
+              // Insert step log before the trailing "Agent exploring..." indicator
+              copy.splice(Math.max(0, copy.length - 1), 0, { text: summary, isUser: false });
+              return copy;
+            });
+          },
+          onFinal: (response) => {
+            chatHistoryRef.current.push({ role: 'assistant', content: response });
+            updateLastMessage(response);
+            const configs = extractCgraConfig(response);
+            if (configs) setLastRecommendedConfigs(configs);
+            abortCtrlRef.current = null;
+            setIsThinking(false);
+          },
+          onError: (errMsg) => {
+            updateLastMessage(`⚠️ ${errMsg}`);
+            abortCtrlRef.current = null;
+            setIsThinking(false);
+          },
+        });
+        return;
+      }
+
       await callOpenAICompatibleApi({
         provider,
         apiKey,
         model,
         messages: chatHistoryRef.current,
+        architecture,
+        mappingInfo,
         onSuccess: (response) => {
           // Add to chat history
           chatHistoryRef.current.push({ role: 'assistant', content: response });
@@ -271,12 +491,35 @@ ${mappingInfo.summary || 'Mapping data available'}
           borderColor: 'rgba(148,163,184,0.3)'
         }}
       >
-        <Typography variant="subtitle1" color="text.primary">
-          AI Assistant
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-          Get help configuring your CGRA architecture
-        </Typography>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+          <Box>
+            <Typography variant="subtitle1" color="text.primary">
+              AI Assistant
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+              Co-design, map, and verify your CGRA architecture
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={agentMode}
+                  onChange={(e) => setAgentMode(e.target.checked)}
+                  disabled={isThinking}
+                />
+              }
+              label={<Chip label="Agent Loop" size="small" color={agentMode ? 'primary' : 'default'} variant="outlined" sx={{ height: 22, fontSize: 11 }} />}
+              sx={{ mr: 0 }}
+            />
+            {isThinking && agentMode && (
+              <IconButton size="small" color="error" aria-label="Stop agent" onClick={handleStopAgent}>
+                <StopIcon fontSize="small" />
+              </IconButton>
+            )}
+          </Stack>
+        </Stack>
       </Box>
 
       {/* Configuration Section */}
