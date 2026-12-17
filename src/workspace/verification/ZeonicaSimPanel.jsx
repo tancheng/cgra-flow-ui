@@ -524,20 +524,14 @@ function ZeonicaSimPanel({
             sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             startIcon={running ? <CircularProgress size={16} color="inherit" /> : <PlayArrowIcon />}
             onClick={handleRunSimulation}
-            disabled={running || demoMode || mappedBenchmarks.length === 0}
+            disabled={running || mappedBenchmarks.length === 0}
           >
             {running ? `Simulating (${jobStage || 'zeonica'})...` : 'Run Simulation'}
           </Button>
         </Stack>
       </Stack>
 
-      {demoMode && (
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          Zeonica dataflow simulation runs in Local Docker Mode.
-        </Typography>
-      )}
-
-      {!demoMode && mappedBenchmarks.length === 0 && !simResult && (
+      {mappedBenchmarks.length === 0 && !simResult && (
         <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 1 }}>
           Map a kernel in <strong>2. Mapping</strong> first to run Zeonica simulation.
         </Typography>
