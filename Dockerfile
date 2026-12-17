@@ -109,16 +109,20 @@ RUN set -euo pipefail; \
         --view-op-graph 2>&1 | sed -n '/^digraph G {/,/^}$/p' > "/opt/benchmarks/${b}/${b}_kernel.dot"; \
       test -s "/opt/benchmarks/${b}/${b}_kernel.dot"; \
     done; \
-    # Stage C/C++ sources and LLVM IR for built-in benchmarks (used by Zeonica simulation + C Golden)
+    # Stage C/C++ sources, headers, and LLVM IR for built-in benchmarks (used by Zeonica simulation + C Golden)
     cp /cgra/dataflow/test/benchmark/axpy/axpy_int.cpp /opt/benchmarks/axpy/source.cpp; \
     cp "${BENCH_ROOT}/bicg/bicg.c" /opt/benchmarks/bicg/source.c; \
+    cp "${BENCH_ROOT}/bicg/"*.h /opt/benchmarks/bicg/ 2>/dev/null || true; \
     cp "${BENCH_ROOT}/fft/fft_int.c" /opt/benchmarks/fft/source.c; \
     cp "${BENCH_ROOT}/fir/fir_int.cpp" /opt/benchmarks/fir/source.cpp; \
     cp "${BENCH_ROOT}/gemm/gemm_int.c" /opt/benchmarks/gemm/source.c; \
+    cp "${BENCH_ROOT}/gemm/"*.h /opt/benchmarks/gemm/ 2>/dev/null || true; \
     cp /cgra/dataflow/test/benchmark/gemv/gemv_int.cpp /opt/benchmarks/gemv/source.cpp; \
     cp "${BENCH_ROOT}/histogram/histogram.cpp" /opt/benchmarks/histogram/source.cpp; \
     cp "${BENCH_ROOT}/relu/relu.c" /opt/benchmarks/relu/source.c; \
+    cp "${BENCH_ROOT}/relu/"*.h /opt/benchmarks/relu/ 2>/dev/null || true; \
     cp "${BENCH_ROOT}/spmv/spmv.c" /opt/benchmarks/spmv/source.c; \
+    find /cgra/dataflow/test/benchmark -name "polybench.h" -exec sh -c 'for b in bicg gemm relu; do cp "$1" "/opt/benchmarks/${b}/"; done' _ {} \; 2>/dev/null || true; \
     for b in axpy bicg fft fir gemm gemv histogram relu spmv; do \
       cp "/tmp/${b}-full.ll" "/opt/benchmarks/${b}/kernel-full.ll"; \
     done; \
@@ -226,7 +230,7 @@ RUN set -e; \
     node --version; \
     dot -V; \
     /cgra/venv/bin/python3 --version; \
-    cd /app/runner && node --test 'converter/*.test.js'; \
+    cd /app/runner && node --test 'converter/*.test.js' 'simulateExecutor.test.js'; \
     mkdir -p /tmp/smoke && cd /tmp/smoke && \
     /usr/local/bin/mlir-neura-opt /opt/benchmarks/fir/fir.mlir \
       --assign-accelerator \

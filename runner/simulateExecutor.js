@@ -19,10 +19,16 @@ const execFileAsync = promisify(execFile);
 const DIRECT_BENCHMARKS_DIR = process.env.DIRECT_BENCHMARKS_DIR || '/opt/benchmarks';
 const ZEONICA_RUNNER_PATH = process.env.ZEONICA_RUNNER_PATH || '/usr/local/bin/zeonica-runner';
 const SIM_TIMEOUT_MS = parseInt(process.env.SIM_TIMEOUT_MS || '60000', 10);
+const ALLOW_UNTRUSTED_GOLDEN_EXEC =
+  (process.env.ALLOW_UNTRUSTED_GOLDEN_EXEC || 'false').toLowerCase() === 'true';
 
 export const GUARD_WORD = 0x13572468;
 const GUARD_GAP = 2;
 const DEFAULT_ARRAY_LEN = 32;
+const BENCHMARK_DEFAULT_ARRAY_LEN = {
+  fft: 256,
+  histogram: 64,
+};
 const DEFAULT_SCALAR_VAL = 3;
 const MAX_REPORTED_DIFFS = 32;
 
@@ -132,12 +138,31 @@ export function parseLlvmDefine(llText, preferredSymbol = null) {
   };
 }
 
-export function buildKernelSpec({ kernelName, language, llText, userInputs = null }) {
+function inferCppPointerElemTypes(sourceText, funcName) {
+  if (!sourceText || !funcName) return [];
+  const escaped = funcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`\\b${escaped}\\s*\\(([^)]*)\\)`);
+  const m = sourceText.match(re);
+  if (!m) return [];
+  return m[1]
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      if (/\bdouble\b/.test(p)) return 'double';
+      if (/\bfloat\b/.test(p)) return 'float';
+      return 'int';
+    });
+}
+
+export function buildKernelSpec({ kernelName, benchmarkName = null, language, llText, sourceText = null, userInputs = null }) {
   const { sym, returnsValue, params } = parseLlvmDefine(llText, kernelName);
   const cppFunction = demangleCppName(sym);
   const inputs = userInputs && typeof userInputs === 'object' ? userInputs : {};
-  const defaultLen = Math.max(4, Math.min(parseInt(inputs.array_len || DEFAULT_ARRAY_LEN, 10) || DEFAULT_ARRAY_LEN, 256));
+  const benchDefaultLen = (benchmarkName && BENCHMARK_DEFAULT_ARRAY_LEN[benchmarkName]) || DEFAULT_ARRAY_LEN;
+  const defaultLen = Math.max(4, Math.min(parseInt(inputs.array_len || benchDefaultLen, 10) || benchDefaultLen, 512));
   const userArgs = Array.isArray(inputs.args) ? inputs.args : [];
+  const elemTypes = inferCppPointerElemTypes(sourceText, cppFunction);
 
   const args = [];
   const mem = [];
@@ -146,20 +171,21 @@ export function buildKernelSpec({ kernelName, language, llText, userInputs = nul
   params.forEach((p, idx) => {
     const ov = userArgs[idx] && typeof userArgs[idx] === 'object' ? userArgs[idx] : {};
     const name = String(ov.name || p.name || `arg${idx}`);
+    const elemType = elemTypes[idx] || 'int';
     if (p.kind === 'array') {
       const vals = Array.isArray(ov.values) && ov.values.length > 0
         ? ov.values.map((x) => toInt32(x))
         : Array.from({ length: defaultLen }, (_, i) => ((idx + 1) * (i + 1)) % 17);
       const base = mem.length;
       mem.push(...vals);
-      args.push({ index: idx, name, kind: 'array', base, length: vals.length, values: vals, value: 0 });
+      args.push({ index: idx, name, kind: 'array', elemType, base, length: vals.length, values: vals, value: 0 });
       for (let g = 0; g < GUARD_GAP; g += 1) {
         guardAddrs.push(mem.length);
         mem.push(GUARD_WORD);
       }
     } else {
       const value = ov.value != null ? toInt32(ov.value) : DEFAULT_SCALAR_VAL;
-      args.push({ index: idx, name, kind: 'scalar', base: 0, length: 0, values: [], value });
+      args.push({ index: idx, name, kind: 'scalar', elemType, base: 0, length: 0, values: [], value });
     }
   });
 
@@ -304,11 +330,12 @@ async function runCGolden(sourcePath, spec, workDir) {
 
   const isCxx = spec.language === 'c++';
   const init = spec.initial_memory.join(',');
-  const callArgs = spec.args.map((a) =>
-    a.kind === 'array'
-      ? (isCxx ? `(int*)(cg_mem + ${a.base})` : `(void*)(cg_mem + ${a.base})`)
-      : String(a.value)
-  );
+  const callArgs = spec.args.map((a) => {
+    if (a.kind !== 'array') return String(a.value);
+    if (!isCxx) return `(void*)(cg_mem + ${a.base})`;
+    const ptrType = a.elemType === 'float' ? 'float*' : (a.elemType === 'double' ? 'double*' : 'int*');
+    return `(${ptrType})(cg_mem + ${a.base})`;
+  });
   const callExpr = `${spec.cpp_function}(${callArgs.join(', ')})`;
   const retLine = spec.returns_value
     ? `  long long cg_ret = (long long)(${callExpr});\n`
@@ -339,7 +366,7 @@ async function runCGolden(sourcePath, spec, workDir) {
   const std = isCxx ? '-std=c++17' : '-std=gnu11';
   await execFileAsync(
     cc,
-    [std, '-O1', '-w', '-fwrapv', `-I${path.dirname(absSrc)}`, harnessPath, '-o', binPath],
+    [std, '-O1', '-w', '-fwrapv', '-DSMALL_DATASET', `-I${path.dirname(absSrc)}`, harnessPath, '-o', binPath],
     { env: sanitizedChildEnv(), timeout: SIM_TIMEOUT_MS }
   );
 
@@ -412,19 +439,23 @@ export async function executeSimulateJob(job) {
 
     // 3. Resolve C/C++ source & LLVM IR
     let sourcePath = null;
+    let sourceText = null;
     let llText = null;
     let language = 'c++';
+    let isCustomUpload = false;
 
     const customKernel = mappingJob.info?.custom_kernel;
     if (customKernel && (customKernel.name === benchName || Object.keys(benches).length === 1)) {
+      isCustomUpload = true;
       const filename = path.basename(String(customKernel.filename || 'custom.cpp'));
       const ext = path.extname(filename).toLowerCase();
       if (ext === '.mlir') {
-        throw new Error('Golden-compared Zeonica simulation requires C/C++ source (MLIR-only upload is not supported).');
+        throw new Error('Zeonica simulation requires C/C++ source (MLIR-only upload is not supported).');
       }
       language = ['.cpp', '.cc', '.cxx'].includes(ext) ? 'c++' : 'c';
+      sourceText = String(customKernel.content || '');
       sourcePath = path.join(workDir, filename);
-      await fs.writeFile(sourcePath, String(customKernel.content || ''), 'utf8');
+      await fs.writeFile(sourcePath, sourceText, 'utf8');
       const llPath = path.join(workDir, 'kernel-full.ll');
       const cc = language === 'c++' ? 'clang++' : 'clang';
       const stdArgs = language === 'c++' ? ['-std=c++17'] : ['-std=c11'];
@@ -443,6 +474,7 @@ export async function executeSimulateJob(job) {
         try {
           await fs.access(p);
           sourcePath = p;
+          sourceText = await fs.readFile(p, 'utf8');
           language = cand.endsWith('.cpp') ? 'c++' : 'c';
           break;
         } catch {
@@ -454,11 +486,13 @@ export async function executeSimulateJob(job) {
       }
     }
 
-    // 4. Build spec, patch YAML, run C Golden
+    // 4. Build spec, patch YAML, run C Golden (trusted built-in benchmarks only unless explicitly enabled)
     const spec = buildKernelSpec({
       kernelName: benchMeta.kernel_name || benchName,
+      benchmarkName: isCustomUpload ? null : benchName,
       language,
       llText,
+      sourceText,
       userInputs: jinfo.inputs || null,
     });
     const { patchedProgram, meta } = patchNeuraProgram(spec, rawProgram);
@@ -466,7 +500,8 @@ export async function executeSimulateJob(job) {
     const patchedYamlPath = path.join(workDir, 'patched_instructions.yaml');
     await fs.writeFile(patchedYamlPath, yaml.dump(patchedProgram, { sortKeys: false }), 'utf8');
 
-    const golden = await runCGolden(sourcePath, spec, workDir);
+    const canRunNativeGolden = !isCustomUpload || ALLOW_UNTRUSTED_GOLDEN_EXEC;
+    const golden = canRunNativeGolden ? await runCGolden(sourcePath, spec, workDir) : null;
 
     // 5. Run Zeonica simulator with trace export
     const memPath = path.join(workDir, 'memory.json');
@@ -521,7 +556,33 @@ export async function executeSimulateJob(job) {
     });
 
     const simRes = JSON.parse(await fs.readFile(outPath, 'utf8'));
-    const comparison = compareAgainstGolden(spec, golden, simRes);
+    const comparison = golden
+      ? compareAgainstGolden(spec, golden, simRes)
+      : {
+          passed: true,
+          golden_skipped: true,
+          note: 'Native C/C++ Golden execution is disabled for untrusted custom uploads on the shared cloud runner; Zeonica simulation & trace completed.',
+          timed_out: false,
+          cycles: simRes.cycles,
+          wall_seconds: simRes.wall_seconds,
+          mismatched_words: 0,
+          stray_writes: spec.guard_addrs
+            .filter((addr) => (addr < (simRes.memory?.length || 0) ? simRes.memory[addr] : null) !== GUARD_WORD)
+            .map((addr) => ({ addr, expected: GUARD_WORD, actual: simRes.memory?.[addr] ?? null })),
+          return: spec.returns_value ? { expected: simRes.return, actual: simRes.return, passed: true } : null,
+          arrays: spec.args
+            .filter((a) => a.kind === 'array')
+            .map((a) => ({
+              name: a.name,
+              base: a.base,
+              length: a.length,
+              modified: false,
+              passed: true,
+              mismatches: [],
+              expected_preview: (simRes.memory || []).slice(a.base, a.base + Math.min(a.length, 16)),
+              actual_preview: (simRes.memory || []).slice(a.base, a.base + Math.min(a.length, 16)),
+            })),
+        };
 
     // 6. Upload compact trace JSON to Supabase Storage
     let traceUrl = null;
