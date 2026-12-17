@@ -13,8 +13,8 @@ export const AI_PROVIDERS = {
   },
   Gemini: {
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
-    defaultModel: 'gemini-2.5-flash',
+    models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash'],
+    defaultModel: 'gemini-3.5-flash-lite',
     envKey: 'GEMINI_API_KEY'
   },
   Qwen: {
@@ -225,7 +225,12 @@ export function buildLiveContextMessage(architecture, mappingInfo) {
   if (parts.length === 0) return null;
   return {
     role: 'system',
-    content: `[Live Workspace Context]\n${parts.join('\n')}`
+    content:
+      `[Live Workspace Context]\n${parts.join('\n')}\n\n` +
+      'This context is read-only reference about the current workspace; it is NOT an output format. ' +
+      'Whenever you recommend CGRA configurations, still reply with exactly one JSON block whose top-level keys are ' +
+      '"high_performance", "balanced", and "low_power", each using the fields defined above ' +
+      '(cgra_rows, cgra_columns, configMemSize, data_spm_kb, multi_cgra_rows, multi_cgra_columns, fu_types, explanation).'
   };
 }
 
