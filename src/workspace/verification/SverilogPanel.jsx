@@ -16,7 +16,7 @@ import {
 
 // status: 'idle' | 'pending' | 'running' | 'done' | 'error'
 
-function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = false, autoTriggerKey = 0 }) {
+function SverilogPanel({ architecture, projectId, onSverilogSuccess, onBeforeGenerate, demoMode = false, autoTriggerKey = 0 }) {
   const [status, setStatus] = useState('idle');
   const [sverilogText, setSverilogText] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -56,7 +56,9 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
     setErrorMessage(null);
 
     let jobId;
+    let archKey;
     try {
+      archKey = onBeforeGenerate ? await onBeforeGenerate() : JSON.stringify(architecture ?? null);
       jobId = await submitVerilogGenerationJob(projectId);
     } catch (err) {
       setStatus('error');
@@ -72,7 +74,7 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
         unsubscribeRef.current = null;
 
         // Notify parent that SVerilog generation succeeded (enables Synthesize)
-        onSverilogSuccess?.();
+        onSverilogSuccess?.(archKey);
 
         // Fetch SVerilog text from the first uploaded file's public URL
         const files = result?.verilog_files ?? [];
@@ -102,7 +104,7 @@ function SverilogPanel({ architecture, projectId, onSverilogSuccess, demoMode = 
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [architecture, projectId, onSverilogSuccess, isMultiCgraInDemo, multiCgraDemoMessage]);
+  }, [architecture, projectId, onSverilogSuccess, onBeforeGenerate, isMultiCgraInDemo, multiCgraDemoMessage]);
 
   useEffect(() => {
     if (autoTriggerKey > 0 && autoTriggerKey !== lastAutoTriggerRef.current && architecture && projectId) {
@@ -194,6 +196,7 @@ SverilogPanel.propTypes = {
   architecture: PropTypes.object,
   projectId: PropTypes.string,
   onSverilogSuccess: PropTypes.func,
+  onBeforeGenerate: PropTypes.func,
   demoMode: PropTypes.bool,
   autoTriggerKey: PropTypes.number,
 };

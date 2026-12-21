@@ -59,6 +59,7 @@ const DEFAULT_SRAM_TECH_NM = {
 };
 
 const ORFS_STAGE_LABELS = {
+  generating_sverilog: 'Generating SVerilog from the current architecture',
   prepare_openroad: 'Preparing OpenROAD files',
   openroad_pnr: 'Starting OpenROAD P&R',
   '1_1_yosys_canonicalize': 'Yosys slang frontend (canonicalize)',
@@ -75,7 +76,7 @@ const ORFS_STAGE_LABELS = {
   '6_report': 'Final signoff & offscreen layout rendering',
 };
 
-function LayoutTab({ projectId, sverilogReady, demoMode = false, architectureData = null }) {
+function LayoutTab({ projectId, sverilogReady, ensureSverilog, demoMode = false, architectureData = null }) {
   const [sdcPath, setSdcPath] = useState('');
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
@@ -121,6 +122,19 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false, architectureDat
     setElapsedSec(0);
     setTimeCost(null);
     jobStartRef.current = Date.now();
+    // Lay out the SVerilog of the architecture on screen: generate it first when it is
+    // missing or out of date.
+    if (!sverilogReady && ensureSverilog) {
+      setJobStatus('running');
+      setJobStage('generating_sverilog');
+      try {
+        await ensureSverilog();
+      } catch (err) {
+        setJobStatus('failed');
+        setJobError(`SVerilog generation failed: ${err.message || err}`);
+        return;
+      }
+    }
     try {
       const sdcContent = sdcFile ? await sdcFile.text() : null;
       const mkContent  = mkFile  ? await mkFile.text()  : null;
@@ -293,6 +307,7 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false, architectureDat
               <ReportPanel
                 projectId={projectId}
                 sverilogReady={sverilogReady}
+                ensureSverilog={ensureSverilog}
                 demoMode={demoMode}
                 platform={process}
                 sramTechNm={sramTechNm}
@@ -493,6 +508,8 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false, architectureDat
 LayoutTab.propTypes = {
   projectId: PropTypes.string,
   sverilogReady: PropTypes.bool,
+  ensureSverilog: PropTypes.func,
+  architectureData: PropTypes.object,
   demoMode: PropTypes.bool,
 };
 

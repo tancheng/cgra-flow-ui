@@ -4,7 +4,7 @@
  * Flow:
  *   1. Find the latest successful verilog-generation job for the project.
  *   2. Download design.v from Supabase Storage to a temp directory
- *      (or fall back to /cgra/default_design.v bundled in the image).
+ *      (fails if the project has no generated SVerilog yet).
  *   3. Write a layout shell script to the temp directory.
  *   4. Run Docker (mounting the temp directory at /layout) and stream stdout
  *      to capture "PROGRESS:<n>:<label>" markers for real-time progress updates.
@@ -186,48 +186,44 @@ export async function executeLayoutJob(job) {
       throw new Error(`Failed to query verilog-generation jobs: ${queryError.message}`);
     }
 
-    // When no successful verilog-generation job exists, fall back to the
-    // pre-built design baked into the Docker image (/cgra/default_design.v).
-    const useDefaultDesign = !verilogJob;
-    if (useDefaultDesign) {
-      console.log(
-        '  ℹ️  No verilog-generation job found — using bundled /cgra/default_design.v'
+    // Synthesis/layout always run on the SVerilog of the project's own architecture; the UI
+    // generates it first when it is missing. There is no bundled fallback design: it would
+    // not match the architecture the user is looking at.
+    if (!verilogJob) {
+      throw new Error(
+        "No generated SVerilog found for this project. Run 'Generate SVerilog' first."
       );
-    } else {
-      console.log(`  ✓ Found verilog-generation job ${verilogJob.id}`);
+    }
+    console.log(`  ✓ Found verilog-generation job ${verilogJob.id}`);
+
+    // ── Step 2: Select the CgraTemplateRTL verilog file ─────────────────
+    const verilogFiles = verilogJob.info?.verilog_files ?? [];
+    // Priority: CgraTemplateRTL__*pickled*.v  >  CgraTemplateRTL*.v  > first file
+    const targetFile =
+      verilogFiles.find((f) => /CgraTemplateRTL.*pickled/i.test(f.file)) ||
+      verilogFiles.find((f) => /CgraTemplateRTL/i.test(f.file)) ||
+      verilogFiles[0];
+
+    if (!targetFile) {
+      throw new Error('No verilog files found in the latest verilog-generation job.');
+    }
+    console.log(`  Using verilog source: ${targetFile.file}`);
+
+    // ── Step 3: Download verilog file from Supabase Storage ─────────────
+    await updateProgress(job.id, 0, 'downloading', elapsed());
+
+    const { data: fileBlob, error: downloadError } = await supabase.storage
+      .from(targetFile.bucket || GRAPH_BUCKET)
+      .download(targetFile.path);
+
+    if (downloadError) {
+      throw new Error(`Failed to download verilog file: ${downloadError.message}`);
     }
 
-    // ── Steps 2-3: Download design.v (skipped when using image default) ───
-    if (!useDefaultDesign) {
-      // ── Step 2: Select the CgraTemplateRTL verilog file ─────────────────
-      const verilogFiles = verilogJob.info?.verilog_files ?? [];
-      // Priority: CgraTemplateRTL__*pickled*.v  >  CgraTemplateRTL*.v  > first file
-      const targetFile =
-        verilogFiles.find((f) => /CgraTemplateRTL.*pickled/i.test(f.file)) ||
-        verilogFiles.find((f) => /CgraTemplateRTL/i.test(f.file)) ||
-        verilogFiles[0];
-
-      if (!targetFile) {
-        throw new Error('No verilog files found in the latest verilog-generation job.');
-      }
-      console.log(`  Using verilog source: ${targetFile.file}`);
-
-      // ── Step 3: Download verilog file from Supabase Storage ─────────────
-      await updateProgress(job.id, 0, 'downloading', elapsed());
-
-      const { data: fileBlob, error: downloadError } = await supabase.storage
-        .from(targetFile.bucket || GRAPH_BUCKET)
-        .download(targetFile.path);
-
-      if (downloadError) {
-        throw new Error(`Failed to download verilog file: ${downloadError.message}`);
-      }
-
-      const fileBuffer = Buffer.from(await fileBlob.arrayBuffer());
-      const designVPath = path.join(layoutDir, 'design.v');
-      await fs.writeFile(designVPath, fileBuffer);
-      console.log(`  ✓ Downloaded design.v (${fileBuffer.length} bytes)`);
-    }
+    const fileBuffer = Buffer.from(await fileBlob.arrayBuffer());
+    const designVPath = path.join(layoutDir, 'design.v');
+    await fs.writeFile(designVPath, fileBuffer);
+    console.log(`  ✓ Downloaded design.v (${fileBuffer.length} bytes)`);
 
     // ── Step 3.5: Write user-provided config files if any ────────────────
     const sdcContent = job.info?.sdcContent ?? null;
@@ -259,15 +255,12 @@ export async function executeLayoutJob(job) {
     const makeOverrides = [
       `DESIGN_CONFIG=${DESIGN_CONFIG}`,
       sdcContent ? 'SDC_FILE=/layout/constraint.sdc' : '',
-      useDefaultDesign
-        ? 'VERILOG_FILES=/cgra/default_design.v'
-        : 'VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang',
+      'VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang',
     ].filter(Boolean).join(' ');
 
     // Generated SystemVerilog is read directly by Yosys' slang frontend
     // (SYNTH_HDL_FRONTEND=slang), like CGRA-Flow's portal_backend: no sv2v step.
     // Running sv2v first also degrades QoR (array muxes become dynamic part-selects).
-    // The bundled default_design.v is plain Verilog, so it keeps the default frontend.
 
     const layoutScript = [
       '#!/bin/bash',

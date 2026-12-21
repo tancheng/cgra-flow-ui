@@ -64,6 +64,7 @@ MetricLabel.propTypes = {
 };
 
 const SYNTH_STAGE_LABELS = {
+  generating_sverilog: 'Generating SVerilog from the current architecture',
   cacti: 'CACTI (SRAM area & power)',
   prepare_orfs: 'Preparing OpenROAD synthesis files',
   prepare_sv: 'Preparing SystemVerilog',
@@ -72,7 +73,7 @@ const SYNTH_STAGE_LABELS = {
   done: 'Completed',
 };
 
-function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'nangate45', sramTechNm = 45 }) {
+function ReportPanel({ projectId, sverilogReady, ensureSverilog, demoMode = false, platform = 'nangate45', sramTechNm = 45 }) {
   const [status, setStatus] = useState('idle');
   const [progress, setProgress] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -167,8 +168,8 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'n
   }, [demoMode, projectId, startTimer, stopTimer]);
 
   const isInFlight = status === 'pending' || status === 'running';
-  // Synthesis is always allowed in full mode: if no SVerilog job has run yet, the executor
-  // falls back to the bundled default_design.v baked into the Docker image.
+  // Synthesis is always allowed in full mode: if the current architecture has no SVerilog yet,
+  // handleSynthesize generates it first.
   const canSynthesize = !demoMode && !!projectId && !isInFlight;
 
   const handleSynthesize = useCallback(async () => {
@@ -185,6 +186,22 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'n
     setErrorMessage(null);
     setStages([]);
     stopTimer();
+
+    // Synthesize the SVerilog of the architecture on screen: generate it first when it is
+    // missing or out of date.
+    if (!sverilogReady && ensureSverilog) {
+      setStatus('running');
+      setStages([{ progress: 0, stage: 'generating_sverilog', timeCost: null }]);
+      startTimer();
+      try {
+        await ensureSverilog();
+      } catch (err) {
+        stopTimer();
+        setStatus('error');
+        setErrorMessage(`SVerilog generation failed: ${err.message || err}`);
+        return;
+      }
+    }
 
     let jobId;
     try {
@@ -240,7 +257,7 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'n
     });
 
     unsubscribeRef.current = unsubscribe;
-  }, [canSynthesize, projectId, platform, sramTechNm, startTimer, stopTimer]);
+  }, [canSynthesize, sverilogReady, ensureSverilog, projectId, platform, sramTechNm, startTimer, stopTimer]);
 
   const synthesizeButton = (
     <Button
@@ -262,7 +279,7 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'n
   const tooltipTitle = demoMode
     ? 'Yosys synthesis (Area/Power) is only available with a local Docker runner'
     : !sverilogReady
-      ? 'No SVerilog generated yet — will use the bundled default design for synthesis'
+      ? 'SVerilog for the current architecture will be generated first'
       : '';
 
   return (
@@ -430,7 +447,10 @@ function ReportPanel({ projectId, sverilogReady, demoMode = false, platform = 'n
 ReportPanel.propTypes = {
   projectId: PropTypes.string,
   sverilogReady: PropTypes.bool,
+  ensureSverilog: PropTypes.func,
   demoMode: PropTypes.bool,
+  platform: PropTypes.string,
+  sramTechNm: PropTypes.number,
 };
 
 export default ReportPanel;
