@@ -146,24 +146,47 @@ export const cgraTilePortErrors = (spec, overrides = []) => {
   return errors;
 };
 
+const DEFAULT_DIM = 4;
+
+/** A finite positive integer CGRA dimension, else `fallback`. */
+const finiteDim = (value, fallback = DEFAULT_DIM) => {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric >= 1 ? Math.floor(numeric) : fallback;
+};
+
 /**
  * Per-CGRA specs for the port check, keyed "cgraX,cgraY": dimensions, base
  * topology and disabled tiles of every CGRA in a UI architecture. `topologyOf`
  * picks the topology the target (Neura or VectorCGRA) builds for a CGRA.
+ * `tileOverrides` (yaml format) adds tiles disabled with `existence: false`.
  */
-export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf }) => {
+export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf, tileOverrides = [] }) => {
   const specs = new Map();
+  const defaultRows = finiteDim(rows);
+  const defaultColumns = finiteDim(columns);
+  const specOf = (key, cgra) => {
+    if (!specs.has(key)) {
+      specs.set(key, {
+        rows: finiteDim(cgra?.perCgraRows ?? cgra?.rows, defaultRows),
+        columns: finiteDim(cgra?.perCgraColumns ?? cgra?.columns, defaultColumns),
+        topology: topologyOf(cgra),
+        disabledTiles: new Set()
+      });
+    }
+    return specs.get(key);
+  };
   (Array.isArray(arch?.CGRAs) ? arch.CGRAs : []).forEach((cgra) => {
-    const disabledTiles = new Set(
-      (cgra?.PEs || []).filter((pe) => pe?.disabled === true).map((pe) => tileKey(pe.x ?? 0, pe.y ?? 0))
-    );
-    specs.set(tileKey(cgra?.x ?? 0, cgra?.y ?? 0), {
-      rows: Number(cgra?.perCgraRows ?? cgra?.rows) || rows,
-      columns: Number(cgra?.perCgraColumns ?? cgra?.columns) || columns,
-      topology: topologyOf(cgra),
-      disabledTiles
-    });
+    const spec = specOf(tileKey(cgra?.x ?? 0, cgra?.y ?? 0), cgra);
+    (cgra?.PEs || [])
+      .filter((pe) => pe?.disabled === true)
+      .forEach((pe) => spec.disabledTiles.add(tileKey(pe.x ?? 0, pe.y ?? 0)));
   });
+  (Array.isArray(tileOverrides) ? tileOverrides : [])
+    .filter((ov) => ov?.existence === false)
+    .forEach((ov) => {
+      specOf(tileKey(ov.cgra_x ?? 0, ov.cgra_y ?? 0), undefined)
+        .disabledTiles.add(tileKey(ov.tile_x ?? 0, ov.tile_y ?? 0));
+    });
   return specs;
 };
 
@@ -186,7 +209,8 @@ export const assertTilePorts = (defaults, linkOverrides = [], specs = new Map())
   });
   const errors = [];
   [...perCgra.keys()].sort().forEach((cgra) => {
-    const spec = specs.get(cgra) ?? defaults;
+    const raw = specs.get(cgra) ?? defaults;
+    const spec = { ...raw, rows: finiteDim(raw.rows), columns: finiteDim(raw.columns) };
     const prefix = perCgra.size > 1 ? `CGRA (${cgra.replace(',', ', ')}) ` : '';
     cgraTilePortErrors(spec, perCgra.get(cgra)).forEach((e) => errors.push(prefix + e));
   });

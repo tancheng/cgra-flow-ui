@@ -286,7 +286,11 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
   assertTilePorts(
     portDefaults,
     linkOverrides,
-    cgraSpecsFromArch(arch, { ...portDefaults, topologyOf: () => portDefaults.topology })
+    cgraSpecsFromArch(arch, {
+      ...portDefaults,
+      topologyOf: () => portDefaults.topology,
+      tileOverrides: derivedTileOverrides.length > 0 ? derivedTileOverrides : arch.tile_overrides
+    })
   );
   if (linkOverrides.length > 0) {
     vectorCgraYaml.link_overrides = linkOverrides;

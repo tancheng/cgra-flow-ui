@@ -234,10 +234,9 @@ export function convertJsonToYaml(jsonArchitecture) {
   assertTilePorts(
     portDefaults,
     linkOverrides,
-    cgraSpecsFromArch(arch, {
-      ...portDefaults,
-      topologyOf: (cgra) => normalizeTopology(cgra?.intraTopology || firstCgra.intraTopology || 'Mesh')
-    })
+    // The yaml has one per_cgra_defaults.base_topology (the first CGRA's), so
+    // every CGRA is checked with it.
+    cgraSpecsFromArch(arch, { ...portDefaults, topologyOf: () => portDefaults.topology })
   );
 
   // Build the target YAML structure matching coredac/dataflow ArchParser

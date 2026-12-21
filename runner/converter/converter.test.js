@@ -520,6 +520,44 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     assert.equal(computeTilePortUsage(mesh).get('pe-1-1').count, 4);
   });
 
+  it('checks every CGRA with the one topology the Neura yaml carries', () => {
+    const cgra = (x, intraTopology) => ({
+      x, y: 0, perCgraRows: 4, perCgraColumns: 4, intraTopology,
+      PEs: Array.from({ length: 16 }, (_, i) => ({ id: `c${x}-${i % 4}-${Math.floor(i / 4)}`, x: i % 4, y: Math.floor(i / 4) }))
+    });
+    const arch = {
+      architecture: {
+        multiCgraRows: 1, multiCgraColumns: 2,
+        CGRAs: [cgra(0, 'KingMesh'), cgra(1, 'Mesh')],
+        PEConnections: [{
+          source: { peId: 'c1-1-1', direction: 'link' }, destination: { peId: 'c1-3-3', direction: 'link' }, bidirectional: false
+        }]
+      }
+    };
+    // Exported as king_mesh, interior (1,1) has 8 base ports plus the skip link.
+    assert.throws(() => convertJsonToYaml(arch), /CGRA \(1, 0\) Tile \(1, 1\) needs 9 ports/);
+    assert.equal(computeTilePortUsage(arch.architecture).get('c1-1-1').count, 9);
+  });
+
+  it('skips the own port check of tiles disabled through raw tile_overrides', () => {
+    const arch = grid(4, 4, []).architecture;
+    arch.tile_overrides = [{ cgra_x: 0, cgra_y: 0, tile_x: 1, tile_y: 1, existence: false }];
+    arch.link_overrides = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map(([x, y]) => ({
+      src_cgra_x: 0, src_cgra_y: 0, dst_cgra_x: 0, dst_cgra_y: 0,
+      src_tile_x: 1, src_tile_y: 1, dst_tile_x: x, dst_tile_y: y, existence: true
+    }));
+    convertArchitectureToVectorCGRAYaml({ architecture: arch });
+    delete arch.tile_overrides;
+    assert.throws(() => convertArchitectureToVectorCGRAYaml({ architecture: arch }), /Tile \(1, 1\) needs 9 ports/);
+  });
+
+  it('does not enumerate links for a non-finite CGRA size', () => {
+    const arch = grid(2, 2, []).architecture;
+    arch.CGRAs[0].perCgraRows = 'Infinity';
+    convertArchitectureToVectorCGRAYaml({ architecture: arch });
+    convertJsonToYaml({ architecture: { ...arch, CGRAs: [{ ...arch.CGRAs[0], perCgraRows: Infinity }] } });
+  });
+
   it('passes the UI data bitwidth to VectorCGRA', async () => {
     const { default: yaml } = await import('js-yaml');
     const bits = (arch) => yaml.load(convertArchitectureToVectorCGRAYaml(arch))

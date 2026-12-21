@@ -30,7 +30,8 @@ export const computeTilePortUsage = (architecture, connections = architecture?.P
   const specs = cgraSpecsFromArch(arch, {
     rows: Number(first.perCgraRows) || DEFAULT_SIZE,
     columns: Number(first.perCgraColumns) || DEFAULT_SIZE,
-    topologyOf: (cgra) => normalizeTopology(cgra?.intraTopology || first.intraTopology || 'Mesh')
+    // Exports carry one intra-CGRA topology, the first CGRA's.
+    topologyOf: () => normalizeTopology(first.intraTopology || 'Mesh')
   });
 
   const overridesByCgra = new Map();
