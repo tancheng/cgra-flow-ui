@@ -10,7 +10,7 @@ FROM cgra/cgra-flow:web-ui AS extractor
 # Neura (dataflow) and VectorCGRA revisions used by the runner. The base
 # image ships older checkouts; these pins pick up e.g. skip-link support
 # (`X<dx>Y<dy>` ports, the 8-port-per-tile check).
-ARG DATAFLOW_REF=7850f7eb1d9aa0c03860119bd7133bcd8efbcee5
+ARG DATAFLOW_REF=33d6034f206432cc9e503b99c057cce6a394a8d2
 ARG VECTORCGRA_REF=ff2e7d0a28e2f568700fce656b4e9063ed59dad3
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
