@@ -1,5 +1,5 @@
 import yaml from 'js-yaml';
-import { assertTilePorts } from '../../src/shared/tilePortRule.js';
+import { assertTilePorts, cgraSpecsFromArch } from '../../src/shared/tilePortRule.js';
 import { generateLinkOverrides } from './converter.js';
 
 function positiveInt(value, fallback = null) {
@@ -273,11 +273,17 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
   // Link overrides: disabled links, diagonals of a mesh, and links between
   // non-adjacent PEs, as in the Neura architecture.
   const linkOverrides = generateLinkOverrides(arch);
+  // Each CGRA is checked with its own dimensions (cgra_overrides) and the
+  // base topology VectorCGRA builds (mesh or king_mesh).
+  const portDefaults = {
+    rows: vectorCgraYaml.cgra_defaults.rows,
+    columns: vectorCgraYaml.cgra_defaults.columns,
+    topology: vectorCgraYaml.cgra_defaults.base_topology
+  };
   assertTilePorts(
-    vectorCgraYaml.cgra_defaults.rows,
-    vectorCgraYaml.cgra_defaults.columns,
-    vectorCgraYaml.cgra_defaults.base_topology,
-    linkOverrides
+    portDefaults,
+    linkOverrides,
+    cgraSpecsFromArch(arch, { ...portDefaults, topologyOf: () => portDefaults.topology })
   );
   if (linkOverrides.length > 0) {
     vectorCgraYaml.link_overrides = linkOverrides;

@@ -21,7 +21,7 @@ test.describe('Canvas rendering', () => {
 
     const peConnectionsLayer = page.locator('svg .layer-pe-connections');
     await expect(peConnectionsLayer).toBeVisible();
-    const peConnectionLocator = peConnectionsLayer.locator('line.pe-connection');
+    const peConnectionLocator = peConnectionsLayer.locator('path.pe-connection');
     const peConnectionCount = await peConnectionLocator.count();
     expect(peConnectionCount).toBe(48);
     let peHasVisible = false;

@@ -26,8 +26,11 @@ const peLabel = (meta) => (meta ? `(${meta.localColumn}, ${meta.localRow})` : '?
  * more than MAX_TILE_PORTS ports cannot be added.
  */
 function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
-  const [destinationPeId, setDestinationPeId] = useState('');
+  const [pending, setPending] = useState({ peId, destinationPeId: '' });
   const [bidirectional, setBidirectional] = useState(true);
+  // A destination picked for another PE does not carry over.
+  const destinationPeId = pending.peId === peId ? pending.destinationPeId : '';
+  const setDestinationPeId = (id) => setPending({ peId, destinationPeId: id });
 
   const index = useMemo(() => buildPeSpatialIndex(architecture), [architecture]);
   const self = index.peById.get(peId);
@@ -40,13 +43,15 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
   const candidates = useMemo(() => {
     if (!self) return [];
     return [...index.peById.values()]
-      .filter((meta) => meta.cgraId === self.cgraId && meta.id !== peId && !meta.pe?.disabled)
+      .filter((meta) => meta.cgra === self.cgra && meta.id !== peId && !meta.pe?.disabled)
       .sort((a, b) => a.localRow - b.localRow || a.localColumn - b.localColumn);
   }, [index, self, peId]);
 
+  const destinationValid = candidates.some((meta) => meta.id === destinationPeId);
+
   // Port usage of both ends if the pending link were added.
   const pendingError = useMemo(() => {
-    if (!destinationPeId) return null;
+    if (!destinationPeId || !destinationValid) return null;
     const next = addCustomPeLink(architecture, peId, destinationPeId, bidirectional);
     const nextUsage = computeTilePortUsage(architecture, next);
     const over = [peId, destinationPeId]
@@ -59,7 +64,7 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
           `Tile ${peLabel(index.peById.get(id))} would need ${entry.count} ports, but a tile has ${MAX_TILE_PORTS}.`
       )
       .join(' ');
-  }, [architecture, peId, destinationPeId, bidirectional, index]);
+  }, [architecture, peId, destinationPeId, destinationValid, bidirectional, index]);
 
   if (!self) return null;
   const own = usage.get(peId);
@@ -135,7 +140,7 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
           size="small"
           variant="outlined"
           data-testid="pe-link-add"
-          disabled={disabled || !destinationPeId || Boolean(pendingError)}
+          disabled={disabled || !destinationValid || Boolean(pendingError)}
           onClick={() => {
             onChange('customLinks.add', { destinationPeId, bidirectional });
             setDestinationPeId('');

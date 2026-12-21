@@ -148,8 +148,6 @@ RUN set -euo pipefail; \
       cp -a /cgra/llvm-project/build/lib/clang /opt/clang-lib/clang; \
     fi; \
     # Stage Python venv + VectorCGRA (without .git/caches) for low-memory direct SVerilog translation
-    cp -a /cgra/venv /opt/venv; \
-    find /opt/venv -type d -name "__pycache__" -prune -exec rm -rf {} +; \
     if [ -n "${VECTORCGRA_REF}" ]; then \
       git -C /cgra/VectorCGRA fetch origin; \
       git -C /cgra/VectorCGRA fetch origin "${VECTORCGRA_REF}" || true; \
@@ -159,6 +157,8 @@ RUN set -euo pipefail; \
         git+https://github.com/pymtl/pymtl3.git@23b906c0 \
         git+https://github.com/cornell-brg/pymtl3-net.git@f843934; \
     fi; \
+    cp -a /cgra/venv /opt/venv; \
+    find /opt/venv -type d -name "__pycache__" -prune -exec rm -rf {} +; \
     mkdir -p /opt/VectorCGRA; \
     tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
     ls -lh /opt/bin /opt/benchmarks/*/*

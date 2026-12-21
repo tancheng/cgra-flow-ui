@@ -604,11 +604,19 @@ export const listCustomLinksForPe = (peId, connections) =>
 /**
  * Adds a link from `sourcePeId` to `destinationPeId` (both directions when
  * `bidirectional`). Returns the new connection list; an existing custom link
- * between the two PEs is replaced.
+ * between the two PEs is replaced. Links across CGRAs or to a missing or
+ * disabled PE are not added.
  */
 export const addCustomPeLink = (architecture, sourcePeId, destinationPeId, bidirectional) => {
   const sanitized = sanitizePeConnections(architecture?.PEConnections);
   if (!sourcePeId || !destinationPeId || sourcePeId === destinationPeId) {
+    return sanitized;
+  }
+  // Custom links stay inside one CGRA and between enabled PEs.
+  const index = buildPeSpatialIndex(architecture);
+  const from = index.peById.get(sourcePeId);
+  const to = index.peById.get(destinationPeId);
+  if (!from || !to || from.cgra !== to.cgra || from.pe?.disabled || to.pe?.disabled) {
     return sanitized;
   }
   const source = { peId: sourcePeId, direction: CUSTOM_LINK_DIRECTION };

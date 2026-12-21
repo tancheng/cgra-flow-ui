@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { convertJsonToYaml } from './converter.js';
+import { convertArchitectureToVectorCGRAYaml } from './vectorCgraConverter.js';
+import { computeTilePortUsage } from '../../src/shared/tilePortUsage.js';
 
 describe('Architecture Converter - Basic Structure', () => {
   it('should convert minimal architecture with single CGRA', () => {
@@ -476,5 +478,43 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
       () => convertJsonToYaml(grid(4, 4, [...four, link([0, 0], [2, 1])])),
       /Tile \(0, 0\) needs 9 ports.*WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3/
     );
+  });
+
+  it('counts a ring like Neura: only boundary tiles have base links', () => {
+    // Interior tile (1,1) of a 4x4 ring only gets in-links from (1,0) and
+    // (0,1): two base ports. Five skip links make 7, which fits.
+    const five = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map((d) => link([1, 1], d, false));
+    convertJsonToYaml(grid(4, 4, five, 'Ring'));
+    assert.throws(() => convertJsonToYaml(grid(4, 4, five, 'Mesh')), /Tile \(1, 1\) needs 9 ports/);
+  });
+
+  it('checks each CGRA with its own size', () => {
+    const pes = (cx, n) => Array.from({ length: n * n }, (_, i) => ({
+      id: `c${cx}-${i % n}-${Math.floor(i / n)}`, x: i % n, y: Math.floor(i / n)
+    }));
+    const conn = (a, b) => ({
+      source: { peId: a, direction: 'link' }, destination: { peId: b, direction: 'link' }, bidirectional: true
+    });
+    // CGRA (1,0) is 4x4; its interior tile (2,2) links to five far tiles.
+    const arch = {
+      architecture: {
+        multiCgraRows: 1, multiCgraColumns: 2,
+        CGRAs: [
+          { x: 0, y: 0, perCgraRows: 2, perCgraColumns: 2, PEs: pes(0, 2) },
+          { x: 1, y: 0, perCgraRows: 4, perCgraColumns: 4, PEs: pes(1, 4) }
+        ],
+        PEConnections: ['0-0', '0-1', '0-2', '0-3', '1-0'].map((t) => conn('c1-2-2', `c1-${t}`))
+      }
+    };
+    assert.throws(() => convertArchitectureToVectorCGRAYaml(arch), /CGRA \(1, 0\) Tile \(2, 2\) needs 9 ports/);
+  });
+
+  it('counts king mesh diagonals and leaves inter-CGRA links out in the UI', () => {
+    const king = grid(3, 3, [link([0, 0], [2, 0])], 'KingMesh').architecture;
+    // Corner (0,0): reserved W and S, N, E, NE, plus the skip link.
+    assert.equal(computeTilePortUsage(king).get('pe-0-0').count, 6);
+    const mesh = grid(3, 3, [link([0, 0], [2, 0])]).architecture;
+    assert.equal(computeTilePortUsage(mesh).get('pe-0-0').count, 5);
+    assert.equal(computeTilePortUsage(mesh).get('pe-1-1').count, 4);
   });
 });
