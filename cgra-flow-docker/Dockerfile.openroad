@@ -97,6 +97,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         time \
     && rm -rf /var/lib/apt/lists/*
 
+# KLayout renders layout.png at the end of the layout job (ORFS scripts/klayout.sh);
+# -zz runs it headless.
+RUN apt-get update && apt-get install -y --no-install-recommends klayout \
+    && rm -rf /var/lib/apt/lists/*
+ENV KLAYOUT_CMD=/usr/bin/klayout
+RUN sed -i '$c $KLAYOUT_CMD "$@" -zz' /opt/orfs-flow/scripts/klayout.sh
+
+# CACTI estimates the scratchpad (SPM) area/power in synthesis jobs; the runner fills in
+# /cgra/cacti/spm_template.cfg, which only exists in this fork.
+RUN git clone https://github.com/tancheng/cacti.git /cgra/cacti \
+    && git -C /cgra/cacti checkout 340c9f1 \
+    && make -C /cgra/cacti -j"$(nproc)" \
+    && test -x /cgra/cacti/cacti && test -f /cgra/cacti/spm_template.cfg
+
 # Create a compatibility symlink for OpenROAD at the path ORFS expects.
 # Yosys is already at its expected path (/opt/tools/install/yosys) via COPY.
 RUN mkdir -p /opt/tools/install/OpenROAD/bin \
@@ -185,7 +199,9 @@ RUN openroad -version \
     && test -f /opt/orfs-flow/Makefile \
     && test -f /opt/orfs-flow/designs/nangate45/CgraTemplateRTL/config.mk \
     && test -f /opt/orfs-flow/designs/asap7/CgraTemplateRTL/config.mk \
-    && test -f /opt/orfs-flow/designs/sky130hd/CgraTemplateRTL/config.mk
+    && test -f /opt/orfs-flow/designs/sky130hd/CgraTemplateRTL/config.mk \
+    && klayout -v \
+    && test -x /cgra/cacti/cacti
 
 WORKDIR /cgra
 
