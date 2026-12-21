@@ -1,5 +1,6 @@
 import yaml from 'js-yaml';
 import { DEFAULT_FUNCTION_UNITS } from '../../src/shared/functionalUnitMapping.js';
+import { assertTilePorts } from '../../src/shared/tilePortRule.js';
 
 // Default values used when not specified in the input JSON
 const DEFAULT_PER_CGRA_ROWS = 4;
@@ -199,13 +200,17 @@ function generateTileOverrides(cgras, defaultFuTypes) {
 }
 
 /**
- * Generates link overrides for explicitly disabled intra-CGRA PE connections.
+ * Generates link overrides from the UI's PE connections: disabled links, and
+ * every enabled same-CGRA link that is not between horizontally or vertically
+ * adjacent PEs (diagonals, which a mesh lacks, and links between non-adjacent
+ * PEs). Bidirectional connections give one override per direction.
  * @param {Object} arch - Architecture object from the UI
  * @returns {Array} - Array of link override objects
  */
-function generateLinkOverrides(arch) {
+export function generateLinkOverrides(arch) {
   const connections = Array.isArray(arch?.PEConnections) ? arch.PEConnections : [];
-  if (connections.length === 0) return [];
+  const explicit = Array.isArray(arch?.link_overrides) ? arch.link_overrides : [];
+  if (connections.length === 0) return [...explicit];
 
   const peLookup = new Map();
   (arch.CGRAs || []).forEach(cgra => {
@@ -218,29 +223,46 @@ function generateLinkOverrides(arch) {
     });
   });
 
-  const overrides = [];
+  const key = ov => [
+    ov.src_cgra_x, ov.src_cgra_y, ov.src_tile_x, ov.src_tile_y,
+    ov.dst_cgra_x, ov.dst_cgra_y, ov.dst_tile_x, ov.dst_tile_y
+  ].join(',');
+  const derived = new Map();
   connections.forEach(conn => {
     const isDisabled = conn?.disabled === true || conn?.enabled === false;
-    if (!isDisabled) return;
-
-    const src = peLookup.get(conn?.from?.peId);
-    const dst = peLookup.get(conn?.to?.peId);
+    // The UI writes `source`/`destination`; older payloads used `from`/`to`.
+    const src = peLookup.get((conn?.source ?? conn?.from)?.peId);
+    const dst = peLookup.get((conn?.destination ?? conn?.to)?.peId);
     if (!src || !dst) return;
 
-    overrides.push({
-      src_cgra_x: src.cgraX,
-      src_cgra_y: src.cgraY,
-      dst_cgra_x: dst.cgraX,
-      dst_cgra_y: dst.cgraY,
-      src_tile_x: src.tileX,
-      src_tile_y: src.tileY,
-      dst_tile_x: dst.tileX,
-      dst_tile_y: dst.tileY,
-      existence: false
+    const sameCgra = src.cgraX === dst.cgraX && src.cgraY === dst.cgraY;
+    const cardinalNeighbor =
+      Math.abs(dst.tileX - src.tileX) + Math.abs(dst.tileY - src.tileY) === 1;
+    if (!isDisabled && !(sameCgra && !cardinalNeighbor)) return;
+
+    const pairs = conn?.bidirectional === true ? [[src, dst], [dst, src]] : [[src, dst]];
+    pairs.forEach(([a, b]) => {
+      const ov = {
+        src_cgra_x: a.cgraX,
+        src_cgra_y: a.cgraY,
+        dst_cgra_x: b.cgraX,
+        dst_cgra_y: b.cgraY,
+        src_tile_x: a.tileX,
+        src_tile_y: a.tileY,
+        dst_tile_x: b.tileX,
+        dst_tile_y: b.tileY,
+        existence: !isDisabled
+      };
+      // A disabled record for the same directed link wins over an enabled one.
+      if (!derived.has(key(ov)) || isDisabled) {
+        derived.set(key(ov), ov);
+      }
     });
   });
 
-  return overrides;
+  // Explicit link_overrides take precedence over links derived from connections.
+  const explicitKeys = new Set(explicit.map(key));
+  return [...[...derived.entries()].filter(([k]) => !explicitKeys.has(k)).map(([, ov]) => ov), ...explicit];
 }
 
 /**
@@ -264,6 +286,12 @@ export function convertJsonToYaml(jsonArchitecture) {
   const defaultFuTypes = deriveDefaultFuTypes(cgras);
   const tileOverrides = generateTileOverrides(cgras, defaultFuTypes);
   const linkOverrides = generateLinkOverrides(arch);
+  assertTilePorts(
+    firstCgra.perCgraRows ?? DEFAULT_PER_CGRA_ROWS,
+    firstCgra.perCgraColumns ?? DEFAULT_PER_CGRA_COLUMNS,
+    normalizeTopology(firstCgra.intraTopology || 'Mesh'),
+    linkOverrides
+  );
 
   // Build the target YAML structure matching coredac/dataflow ArchParser
   const yamlStructure = {

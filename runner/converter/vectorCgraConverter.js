@@ -1,4 +1,6 @@
 import yaml from 'js-yaml';
+import { assertTilePorts } from '../../src/shared/tilePortRule.js';
+import { generateLinkOverrides } from './converter.js';
 
 function positiveInt(value, fallback = null) {
   const numeric = typeof value === 'number' ? value : Number(value);
@@ -207,7 +209,11 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
       rows: cgraSizing.rows,
       columns: cgraSizing.columns,
       configMemSize,
-      'per bank sram': firstCgra.sramBanks ?? arch.cgra_defaults?.['per bank sram'] ?? 8
+      'per bank sram': firstCgra.sramBanks ?? arch.cgra_defaults?.['per bank sram'] ?? 8,
+      // Intra-CGRA links: a mesh leaves out the diagonals.
+      base_topology: /king/i.test(String(firstCgra.intraTopology ?? arch.cgra_defaults?.base_topology ?? 'mesh'))
+        ? 'king_mesh'
+        : 'mesh'
     },
     tile_defaults: {
       num_registers: arch.tile_defaults?.num_registers || 16,
@@ -264,9 +270,17 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
     }
   }
 
-  // Add overrides if present
-  if (arch.link_overrides?.length > 0) {
-    vectorCgraYaml.link_overrides = arch.link_overrides;
+  // Link overrides: disabled links, diagonals of a mesh, and links between
+  // non-adjacent PEs, as in the Neura architecture.
+  const linkOverrides = generateLinkOverrides(arch);
+  assertTilePorts(
+    vectorCgraYaml.cgra_defaults.rows,
+    vectorCgraYaml.cgra_defaults.columns,
+    vectorCgraYaml.cgra_defaults.base_topology,
+    linkOverrides
+  );
+  if (linkOverrides.length > 0) {
+    vectorCgraYaml.link_overrides = linkOverrides;
   }
   if (derivedTileOverrides.length > 0) {
     vectorCgraYaml.tile_overrides = derivedTileOverrides;

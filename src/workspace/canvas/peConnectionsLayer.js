@@ -10,22 +10,35 @@ export function createPeConnectionsLayer(root) {
   const clampOpacity = (value) =>
     Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
 
+  // Custom links (possibly between non-adjacent PEs) bow out as a dashed
+  // arc so they do not run straight through the PEs in between. The two
+  // directions of a bidirectional link bow to opposite sides.
+  const pathFor = (d) => {
+    if (d.direction !== 'link') {
+      return `M${d.x1},${d.y1}L${d.x2},${d.y2}`;
+    }
+    const dx = d.x2 - d.x1;
+    const dy = d.y2 - d.y1;
+    const bow = 0.2;
+    const cx = (d.x1 + d.x2) / 2 - dy * bow;
+    const cy = (d.y1 + d.y2) / 2 + dx * bow;
+    return `M${d.x1},${d.y1}Q${cx},${cy} ${d.x2},${d.y2}`;
+  };
+
   const render = (connections = []) => {
-    const linkSelection = group.selectAll('line.pe-connection').data(connections, (d) => d.id);
+    const linkSelection = group.selectAll('path.pe-connection').data(connections, (d) => d.id);
 
     linkSelection.exit().remove();
 
     linkSelection
       .enter()
-      .append('line')
+      .append('path')
       .attr('class', 'pe-connection')
       .attr('marker-end', 'url(#pe-arrow)')
       .attr('stroke-linecap', 'round')
       .merge(linkSelection)
-      .attr('x1', (d) => d.x1)
-      .attr('y1', (d) => d.y1)
-      .attr('x2', (d) => d.x2)
-      .attr('y2', (d) => d.y2);
+      .attr('d', pathFor)
+      .attr('stroke-dasharray', (d) => (d.direction === 'link' ? '6 4' : null));
   };
 
   const handleZoom = () => {};

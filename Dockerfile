@@ -7,12 +7,18 @@
 # ============================================
 FROM cgra/cgra-flow:web-ui AS extractor
 
+# Neura (dataflow) and VectorCGRA revisions used by the runner. The base
+# image ships older checkouts; these pins pick up e.g. skip-link support
+# (`X<dx>Y<dy>` ports, the 8-port-per-tile check).
+ARG DATAFLOW_REF=e047b27
+ARG VECTORCGRA_REF=
+
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN set -euo pipefail; \
     cd /cgra/dataflow; \
     git fetch origin; \
-    git checkout -f e047b27; \
+    git checkout -f "${DATAFLOW_REF}"; \
     git submodule update --init --recursive; \
     sed -i '/include(MLIRDetectPythonEnv)/,/endif()/d; /add_subdirectory(python)/d; /NeuraPythonModules/d' CMakeLists.txt; \
     rm -rf /cgra/dataflow/build && mkdir -p /cgra/dataflow/build; \
@@ -143,6 +149,11 @@ RUN set -euo pipefail; \
     # Stage Python venv + VectorCGRA (without .git/caches) for low-memory direct SVerilog translation
     cp -a /cgra/venv /opt/venv; \
     find /opt/venv -type d -name "__pycache__" -prune -exec rm -rf {} +; \
+    if [ -n "${VECTORCGRA_REF}" ]; then \
+      git -C /cgra/VectorCGRA fetch origin; \
+      git -C /cgra/VectorCGRA checkout -f "${VECTORCGRA_REF}"; \
+      git -C /cgra/VectorCGRA submodule update --init --recursive; \
+    fi; \
     mkdir -p /opt/VectorCGRA; \
     tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
     ls -lh /opt/bin /opt/benchmarks/*/*

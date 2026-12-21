@@ -40,7 +40,9 @@ import {
 } from './workspace/architectureUtils';
 import {
   reconcilePeConnectionsAfterCgraResize,
-  updatePeConnectionsForDirection
+  updatePeConnectionsForDirection,
+  addCustomPeLink,
+  removePeConnection
 } from './workspace/peConnections.js';
 import { collectArchitectureOps } from './workspace/opMapping';
 import { DEFAULT_FUNCTION_UNITS } from './shared/functionalUnitMapping.js';
@@ -646,6 +648,25 @@ function Workspace() {
           }
 
           if (target.type === 'pe') {
+            if (key === 'customLinks.add' && value?.destinationPeId) {
+              return {
+                ...currentArchitecture,
+                PEConnections: addCustomPeLink(
+                  currentArchitecture,
+                  target.id,
+                  value.destinationPeId,
+                  value.bidirectional
+                )
+              };
+            }
+
+            if (key === 'customLinks.remove' && value) {
+              return {
+                ...currentArchitecture,
+                PEConnections: removePeConnection(currentArchitecture, value)
+              };
+            }
+
             if (typeof key === 'string' && key.startsWith('outgoingLinks.')) {
               const direction = key.slice('outgoingLinks.'.length);
               const nextConnections = updatePeConnectionsForDirection(

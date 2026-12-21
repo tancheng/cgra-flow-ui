@@ -17,6 +17,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { PROPERTY_SCHEMAS, PROPERTY_TITLES } from './propertySchemas';
 import { deriveOutgoingLinksForPe } from './peConnections.js';
+import PeLinksEditor from './PeLinksEditor.jsx';
 
 const getValueAtPath = (object, keyPath) => {
   if (!object || !keyPath) return undefined;
@@ -604,6 +605,17 @@ function PropertyInspector({ architecture, selection, onPropertyChange, disabled
           return rows;
         })()}
       </Box>
+      {target?.type === 'pe' ? (
+        <>
+          <Divider flexItem sx={{ borderColor: 'rgba(148,163,184,0.3)' }} />
+          <PeLinksEditor
+            architecture={architecture}
+            peId={target.id}
+            disabled={disabled || Boolean(entity?.disabled)}
+            onChange={(key, value) => onPropertyChange(target, key, value)}
+          />
+        </>
+      ) : null}
     </Box>
   );
 }

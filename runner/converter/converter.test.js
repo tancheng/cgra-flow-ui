@@ -440,3 +440,41 @@ describe('Architecture Converter - Multi-CGRA', () => {
     assert.equal(result.multi_cgra_defaults.columns, 2);
   });
 });
+
+describe('Architecture Converter - Links between non-adjacent PEs', () => {
+  const grid = (rows, columns, connections, intraTopology = 'Mesh') => ({
+    architecture: {
+      CGRAs: [{
+        id: 'cgra-0', x: 0, y: 0, perCgraRows: rows, perCgraColumns: columns, intraTopology,
+        PEs: Array.from({ length: rows * columns }, (_, i) => ({
+          id: `pe-${i % columns}-${Math.floor(i / columns)}`, x: i % columns, y: Math.floor(i / columns)
+        }))
+      }],
+      PEConnections: connections
+    }
+  });
+  const link = ([sx, sy], [dx, dy], bidirectional = true) => ({
+    source: { peId: `pe-${sx}-${sy}`, direction: 'link' },
+    destination: { peId: `pe-${dx}-${dy}`, direction: 'link' },
+    bidirectional
+  });
+
+  it('exports skip links in both directions', () => {
+    const result = convertJsonToYaml(grid(3, 3, [link([0, 0], [2, 0])]));
+    const pairs = result.link_overrides.map(
+      (ov) => `${ov.src_tile_x},${ov.src_tile_y}->${ov.dst_tile_x},${ov.dst_tile_y}:${ov.existence}`
+    );
+    assert.deepEqual(pairs.sort(), ['0,0->2,0:true', '2,0->0,0:true']);
+  });
+
+  it('rejects a tile that needs more than 8 ports', () => {
+    // The 4x4 mesh corner (0,0) uses E and N and W/S are reserved: four skip
+    // links fit, a fifth one does not.
+    const four = [link([0, 0], [2, 0]), link([0, 0], [0, 2]), link([0, 0], [2, 2]), link([0, 0], [3, 3])];
+    convertJsonToYaml(grid(4, 4, four));
+    assert.throws(
+      () => convertJsonToYaml(grid(4, 4, [...four, link([0, 0], [2, 1])])),
+      /Tile \(0, 0\) needs 9 ports.*WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3/
+    );
+  });
+});

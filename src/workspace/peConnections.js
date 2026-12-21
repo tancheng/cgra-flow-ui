@@ -8,6 +8,14 @@ const ensureNumber = (value, fallback = 0) => {
 export const createPeConnectionId = (source, destination) =>
   `${source.peId}:${source.direction}->${destination.peId}:${destination.direction}`;
 
+// Direction tag of links the user adds between any two PEs of a CGRA,
+// including non-adjacent ones ("skip links"), as opposed to the per-direction
+// toggles that link a PE to its nearest neighbor.
+export const CUSTOM_LINK_DIRECTION = 'link';
+
+export const isCustomLink = (connection) =>
+  connection?.source?.direction === CUSTOM_LINK_DIRECTION;
+
 export const buildPeSpatialIndex = (architecture) => {
   const peById = new Map();
   const coordinateMap = new Map();
@@ -523,6 +531,12 @@ export const reconcilePeConnectionsAfterCgraResize = ({
       return;
     }
 
+    if (isCustomLink(connection)) {
+      // Custom links name both PEs explicitly; keep them while both exist.
+      nextConnections.push(connection);
+      return;
+    }
+
     const neighbor =
       connection.source.direction && index.peById.size > 0
         ? findNeighborPe(connection.source.peId, connection.source.direction, index)
@@ -578,3 +592,40 @@ export const reconcilePeConnectionsAfterCgraResize = ({
 
   return sanitizePeConnections(workingArchitecture.PEConnections);
 };
+
+/** Custom links that start or end at `peId`. */
+export const listCustomLinksForPe = (peId, connections) =>
+  sanitizePeConnections(connections).filter(
+    (connection) =>
+      isCustomLink(connection) &&
+      (connection.source.peId === peId || connection.destination.peId === peId)
+  );
+
+/**
+ * Adds a link from `sourcePeId` to `destinationPeId` (both directions when
+ * `bidirectional`). Returns the new connection list; an existing custom link
+ * between the two PEs is replaced.
+ */
+export const addCustomPeLink = (architecture, sourcePeId, destinationPeId, bidirectional) => {
+  const sanitized = sanitizePeConnections(architecture?.PEConnections);
+  if (!sourcePeId || !destinationPeId || sourcePeId === destinationPeId) {
+    return sanitized;
+  }
+  const source = { peId: sourcePeId, direction: CUSTOM_LINK_DIRECTION };
+  const destination = { peId: destinationPeId, direction: CUSTOM_LINK_DIRECTION };
+  const forwardId = createPeConnectionId(source, destination);
+  const reverseId = createPeConnectionId(destination, source);
+  const kept = sanitized.filter(
+    (connection) => connection.id !== forwardId && connection.id !== reverseId
+  );
+  return sanitizePeConnections([
+    ...kept,
+    { id: forwardId, source, destination, bidirectional: Boolean(bidirectional) }
+  ]);
+};
+
+/** Removes the connection with `connectionId`. */
+export const removePeConnection = (architecture, connectionId) =>
+  sanitizePeConnections(architecture?.PEConnections).filter(
+    (connection) => connection.id !== connectionId
+  );
