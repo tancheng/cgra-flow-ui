@@ -47,12 +47,13 @@ export const reservedOffsets = (x, y, rows, columns) => {
 const tileKey = (x, y) => `${x},${y}`;
 
 /**
- * Directed links [[sx, sy], [dx, dy]] of one CGRA's base topology, as Neura
- * builds them: a mesh links cardinal neighbors, a king mesh adds diagonals,
- * and a ring links only from boundary tiles. Links touching a tile in
- * `disabledTiles` (a Set of "x,y") are left out.
+ * Directed links [[sx, sy], [dx, dy]] of one CGRA's base topology: a mesh
+ * links cardinal neighbors, a king mesh adds diagonals, and a ring links only
+ * from boundary tiles (as Neura builds it). Links to disabled tiles are kept:
+ * VectorCGRA keeps a disabled tile in the fabric with its links, so their
+ * ports stay taken on the neighbors.
  */
-export const baseLinks = (rows, columns, topology, disabledTiles = new Set()) => {
+export const baseLinks = (rows, columns, topology) => {
   const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   if (topology === 'king_mesh') {
     steps.push([1, 1], [-1, 1], [1, -1], [-1, -1]);
@@ -60,13 +61,12 @@ export const baseLinks = (rows, columns, topology, disabledTiles = new Set()) =>
   const links = [];
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < columns; x += 1) {
-      if (disabledTiles.has(tileKey(x, y))) continue;
       const onBoundary = x === 0 || y === 0 || x === columns - 1 || y === rows - 1;
       if (topology === 'ring' && !onBoundary) continue;
       steps.forEach(([dx, dy]) => {
         const nx = x + dx;
         const ny = y + dy;
-        if (nx >= 0 && nx < columns && ny >= 0 && ny < rows && !disabledTiles.has(tileKey(nx, ny))) {
+        if (nx >= 0 && nx < columns && ny >= 0 && ny < rows) {
           links.push([[x, y], [nx, ny]]);
         }
       });
@@ -85,7 +85,7 @@ const compareOffsets = (a, b) => a[0] - b[0] || a[1] - b[1];
 export const cgraTilePorts = ({ rows, columns, topology, disabledTiles = new Set() }, overrides = []) => {
   const linkKey = ([[sx, sy], [tx, ty]]) => `${sx},${sy}->${tx},${ty}`;
   const links = new Map(
-    baseLinks(rows, columns, topology, disabledTiles).map((link) => [linkKey(link), link])
+    baseLinks(rows, columns, topology).map((link) => [linkKey(link), link])
   );
   const outside = [];
   const inside = (x, y) => x >= 0 && x < columns && y >= 0 && y < rows;
