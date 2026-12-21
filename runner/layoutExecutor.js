@@ -26,6 +26,7 @@ import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
+import { resolveOrfsPlatform } from './orfsPlatform.js';
 
 config();
 
@@ -245,10 +246,15 @@ export async function executeLayoutJob(job) {
 
     // Paths inside the Docker container
     const ORFS_FLOW  = '/opt/orfs-flow';
+    const platform = resolveOrfsPlatform(job.info?.platform);
+    console.log(`  Using ORFS platform: ${platform}`);
     const DESIGN_CONFIG = mkContent
       ? '/layout/config.mk'
-      : `${ORFS_FLOW}/designs/asap7/CgraTemplateRTL/config.mk`;
-    const RESULTS_DIR   = `${ORFS_FLOW}/results/asap7/CgraTemplateRTL`;
+      : `${ORFS_FLOW}/designs/${platform}/CgraTemplateRTL/config.mk`;
+    // A user-supplied config.mk sets its own PLATFORM, so search every platform's results.
+    const RESULTS_DIR   = mkContent
+      ? `${ORFS_FLOW}/results`
+      : `${ORFS_FLOW}/results/${platform}/CgraTemplateRTL`;
     // Build make overrides; command-line vars take precedence over Makefile vars
     const makeOverrides = [
       `DESIGN_CONFIG=${DESIGN_CONFIG}`,
@@ -294,7 +300,7 @@ export async function executeLayoutJob(job) {
       'echo "PROGRESS:80:routing-complete"',
       '',
       '# Stage 3: Export layout image via OpenROAD save_image',
-      '# The final ODB is under results/asap7/CgraTemplateRTL/6_*.odb',
+      '# The final ODB is under results/<platform>/CgraTemplateRTL/<variant>/6_*.odb',
       `ODB=$(find ${RESULTS_DIR} -name '6_*.odb' 2>/dev/null | sort | tail -1)`,
       'if [ -n "$ODB" ]; then',
       '  # Write the TCL script using printf to avoid heredoc quoting issues',

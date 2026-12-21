@@ -27,6 +27,7 @@ import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
+import { resolveOrfsPlatform } from './orfsPlatform.js';
 
 config();
 
@@ -232,8 +233,10 @@ export async function executeSynthesisJob(job) {
 
     // Paths inside the Docker container
     const ORFS_FLOW = '/opt/orfs-flow';
-    const ORFS_DESIGN_CONFIG = `${ORFS_FLOW}/designs/asap7/CgraTemplateRTL/config.mk`;
-    const ORFS_SYNTH_STATS = `${ORFS_FLOW}/reports/asap7/CgraTemplateRTL/base/synth_stat.txt`;
+    const platform = resolveOrfsPlatform(job.info?.platform);
+    console.log(`  Using ORFS platform: ${platform}`);
+    const ORFS_DESIGN_CONFIG = `${ORFS_FLOW}/designs/${platform}/CgraTemplateRTL/config.mk`;
+    const ORFS_SYNTH_STATS = `${ORFS_FLOW}/reports/${platform}/CgraTemplateRTL/base/synth_stat.txt`;
     const CACTI_DIR = '/cgra/cacti';
 
     // SPM estimation parameters — caller can pass via job.info; defaults suit 2×2 CGRA

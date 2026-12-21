@@ -80,7 +80,8 @@ function LayoutTab({ projectId, sverilogReady, demoMode = false, architectureDat
   const [mkPath, setMkPath] = useState('');
   const [sdcFile, setSdcFile] = useState(null);
   const [mkFile, setMkFile] = useState(null);
-  const defaultProcess = import.meta.env.VITE_LOCAL_MODE === 'true' ? 'nangate45' : 'asap7';
+  // nangate45 by default everywhere: asap7 detailed route needs >32 GB RAM even for a 2x2 CGRA.
+  const defaultProcess = 'nangate45';
   const [process, setProcess] = useState(defaultProcess);
   const [sramTechNm, setSramTechNm] = useState(DEFAULT_SRAM_TECH_NM[defaultProcess] ?? 45);
   const [sramTechOverridden, setSramTechOverridden] = useState(false);
