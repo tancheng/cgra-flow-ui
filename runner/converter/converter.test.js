@@ -517,4 +517,13 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     assert.equal(computeTilePortUsage(mesh).get('pe-0-0').count, 5);
     assert.equal(computeTilePortUsage(mesh).get('pe-1-1').count, 4);
   });
+
+  it('passes the UI data bitwidth to VectorCGRA', async () => {
+    const { default: yaml } = await import('js-yaml');
+    const bits = (arch) => yaml.load(convertArchitectureToVectorCGRAYaml(arch))
+      .multi_cgra_defaults.memory['data bitwidth'];
+    const base = grid(2, 2, []).architecture;
+    assert.equal(bits({ architecture: { ...base, dataBitwidth: 16 } }), 16);
+    assert.equal(bits({ architecture: base }), 32);
+  });
 });

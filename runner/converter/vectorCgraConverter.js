@@ -201,7 +201,10 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
       columns: multiCols,
       memory: {
         capacity: arch.multi_cgra_defaults?.memory?.capacity || 256,
-        'data bitwidth': arch.multi_cgra_defaults?.memory?.['data bitwidth'] || 64,
+        // The UI's Data Bitwidth (8/16/32); VectorCGRA's FP units take no wider payload.
+        'data bitwidth': positiveInt(arch.dataBitwidth, 0)
+          || arch.multi_cgra_defaults?.memory?.['data bitwidth']
+          || 32,
         'vector lanes': arch.multi_cgra_defaults?.memory?.['vector lanes'] || 1
       }
     },
