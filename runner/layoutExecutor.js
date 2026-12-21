@@ -12,8 +12,6 @@
  *   6. Upload layout.png to Supabase Storage and write the signed URL to job.info.
  *
  * The layout shell script runs inside the Docker image and requires:
- *   - sv2v      (installed via zachjs/sv2v)
- *   - mflowgen  (installed via pip install -e /cgra/mflowgen)
  *   - openroad  (installed from openroad/orfs image layer)
  *
  * Environment variables:
@@ -73,7 +71,7 @@ async function patchJobInfo(jobId, info) {
  *
  * @param {string}  jobId
  * @param {number}  progress  0–100
- * @param {string}  stage     Human-readable label (e.g. 'sv2v', 'complete')
+ * @param {string}  stage     Human-readable label (e.g. 'prepare_openroad', 'complete')
  * @param {number}  timeCost  Elapsed seconds
  */
 async function updateProgress(jobId, progress, stage, timeCost) {
@@ -255,20 +253,15 @@ export async function executeLayoutJob(job) {
     const makeOverrides = [
       `DESIGN_CONFIG=${DESIGN_CONFIG}`,
       sdcContent ? 'SDC_FILE=/layout/constraint.sdc' : '',
-      'VERILOG_FILES=/layout/design_sv2v.v',
+      useDefaultDesign
+        ? 'VERILOG_FILES=/cgra/default_design.v'
+        : 'VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang',
     ].filter(Boolean).join(' ');
 
-    // When using the bundled default_design.v it is already plain Verilog
-    // (sv2v was run during image preparation), so we just copy it.
-    const sv2vLines = useDefaultDesign
-      ? [
-          '# Bundled default_design.v is already plain Verilog — skip sv2v',
-          'cp /cgra/default_design.v /layout/design_sv2v.v',
-        ]
-      : [
-          '# Stage 1: sv2v — convert SystemVerilog to plain Verilog',
-          'sv2v /layout/design.v > /layout/design_sv2v.v',
-        ];
+    // Generated SystemVerilog is read directly by Yosys' slang frontend
+    // (SYNTH_HDL_FRONTEND=slang), like CGRA-Flow's portal_backend: no sv2v step.
+    // Running sv2v first also degrades QoR (array muxes become dynamic part-selects).
+    // The bundled default_design.v is plain Verilog, so it keeps the default frontend.
 
     const layoutScript = [
       '#!/bin/bash',
@@ -276,8 +269,7 @@ export async function executeLayoutJob(job) {
       '',
       'echo "PROGRESS:10:starting"',
       '',
-      ...sv2vLines,
-      'echo "PROGRESS:20:sv2v"',
+      'echo "PROGRESS:20:prepare_openroad"',
       '',
       '# Stage 2: Run the full ORFS PnR flow (synth → place → route → finish).',
       '# Tool paths are resolved via symlinks baked into the image at the ORFS defaults.',
@@ -365,7 +357,7 @@ export async function executeLayoutJob(job) {
       throw new Error(
         'Layout PnR completed but no layout.png was found. ' +
         'The OpenROAD image export may require OSMesa support in the Docker image, ' +
-        'or the mflowgen flow did not produce a PNG report. ' +
+        'or the ORFS flow did not produce a PNG report. ' +
         'Check the Docker logs for details.'
       );
     }

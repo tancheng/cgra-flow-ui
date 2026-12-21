@@ -67,9 +67,7 @@ const SYNTH_STAGE_LABELS = {
   cacti: 'CACTI (SRAM area & power)',
   prepare_orfs: 'Preparing OpenROAD synthesis files',
   prepare_sv: 'Preparing SystemVerilog',
-  sv2v: 'sv2v SystemVerilog conversion',
   yosys_synth: 'Yosys slang synthesis (ORFS make synth)',
-  'mflowgen+yosys': 'Yosys synthesis (mflowgen)',
   opensta_power: 'OpenSTA report_power (CGRA logic power)',
   done: 'Completed',
 };

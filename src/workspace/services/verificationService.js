@@ -71,7 +71,7 @@ export async function submitRunTestsJob(projectId) {
 /**
  * Submit a synthesis job for the given project.
  * The runner picks up the latest successful verilog-generation job for the
- * project, runs sv2v + mflowgen + Yosys inside Docker, and writes tile area
+ * project, runs ORFS `make synth` (Yosys slang) inside Docker, and writes tile area
  * results back to this job's info column.
  *
  * @param {string} projectId - The project ID
@@ -107,7 +107,7 @@ export async function submitSynthesisJob(projectId, platform = null, sramTechNm 
 /**
  * Submit a layout job for the given project.
  * The runner picks up the latest successful verilog-generation job for the
- * project, runs sv2v + OpenROAD PnR inside Docker, uploads the result image
+ * project, runs ORFS OpenROAD PnR (Yosys slang) inside Docker, uploads the result image
  * to Supabase Storage, and writes imageUrl to this job's info column.
  *
  * @param {string} projectId - The project ID

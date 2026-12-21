@@ -103,12 +103,12 @@ RUN mkdir -p /opt/tools/install/OpenROAD/bin \
     && ln -sf /usr/local/bin/openroad /opt/tools/install/OpenROAD/bin/openroad
 
 # Pre-create the CgraTemplateRTL ORFS design config.
-# VERILOG_FILES points to /layout/design_sv2v.v which is written at job runtime.
+# VERILOG_FILES (and SYNTH_HDL_FRONTEND=slang for generated SystemVerilog) are supplied at job runtime.
 RUN mkdir -p /opt/orfs-flow/designs/asap7/CgraTemplateRTL \
     && printf '%s\n' \
         'export PLATFORM               = asap7' \
         'export DESIGN_NAME            = CgraTemplateRTL' \
-        '# VERILOG_FILES is supplied at make time: make VERILOG_FILES=/layout/design_sv2v.v' \
+        '# VERILOG_FILES is supplied at make time: make VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang' \
         'export SDC_FILE               = /opt/orfs-flow/designs/asap7/CgraTemplateRTL/constraint.sdc' \
         'export SYNTH_HIERARCHICAL     = 1' \
         'export RTLMP_FLOW             = True' \
