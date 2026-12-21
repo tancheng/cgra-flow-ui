@@ -155,6 +155,9 @@ RUN set -euo pipefail; \
       git -C /cgra/VectorCGRA fetch origin "${VECTORCGRA_REF}" || true; \
       git -C /cgra/VectorCGRA checkout -f "${VECTORCGRA_REF}"; \
       git -C /cgra/VectorCGRA submodule update --init --recursive; \
+      /cgra/venv/bin/pip install --no-cache-dir \
+        git+https://github.com/pymtl/pymtl3.git@23b906c0 \
+        git+https://github.com/cornell-brg/pymtl3-net.git@f843934; \
     fi; \
     mkdir -p /opt/VectorCGRA; \
     tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
