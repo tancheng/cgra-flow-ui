@@ -480,12 +480,14 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     );
   });
 
-  it('counts a ring like Neura: only boundary tiles have base links', () => {
-    // Interior tile (1,1) of a 4x4 ring only gets in-links from (1,0) and
-    // (0,1): two base ports. Five skip links make 7, which fits.
+  it('counts a ring as a mesh, the hardware VectorCGRA builds for it', () => {
+    // Interior tile (1,1) of a 4x4 has four mesh ports; five skip links make 9.
     const five = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map((d) => link([1, 1], d, false));
-    convertJsonToYaml(grid(4, 4, five, 'Ring'));
-    assert.throws(() => convertJsonToYaml(grid(4, 4, five, 'Mesh')), /Tile \(1, 1\) needs 9 ports/);
+    for (const topology of ['Ring', 'Mesh']) {
+      assert.throws(() => convertJsonToYaml(grid(4, 4, five, topology)), /Tile \(1, 1\) needs 9 ports/);
+      assert.throws(() => convertArchitectureToVectorCGRAYaml(grid(4, 4, five, topology)), /Tile \(1, 1\) needs 9 ports/);
+    }
+    convertJsonToYaml(grid(4, 4, five.slice(0, 4), 'Ring'));
   });
 
   it('checks each CGRA with its own size', () => {

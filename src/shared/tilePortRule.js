@@ -48,8 +48,10 @@ const tileKey = (x, y) => `${x},${y}`;
 
 /**
  * Directed links [[sx, sy], [dx, dy]] of one CGRA's base topology: a mesh
- * links cardinal neighbors, a king mesh adds diagonals, and a ring links only
- * from boundary tiles (as Neura builds it). Links to disabled tiles are kept:
+ * links cardinal neighbors and a king mesh adds diagonals. A ring counts as a
+ * mesh: VectorCGRA builds a mesh for it (it has no ring inside a CGRA), and
+ * the port limit follows the hardware. Neura's ring uses fewer links, so it
+ * accepts everything this check accepts. Links to disabled tiles are kept:
  * VectorCGRA keeps a disabled tile in the fabric with its links, so their
  * ports stay taken on the neighbors.
  */
@@ -61,8 +63,6 @@ export const baseLinks = (rows, columns, topology) => {
   const links = [];
   for (let y = 0; y < rows; y += 1) {
     for (let x = 0; x < columns; x += 1) {
-      const onBoundary = x === 0 || y === 0 || x === columns - 1 || y === rows - 1;
-      if (topology === 'ring' && !onBoundary) continue;
       steps.forEach(([dx, dy]) => {
         const nx = x + dx;
         const ny = y + dy;
