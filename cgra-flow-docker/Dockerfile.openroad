@@ -121,42 +121,45 @@ RUN mkdir -p /opt/tools/install/OpenROAD/bin \
 # job.info.platform and defaults to nangate45 (runner/orfsPlatform.js).
 # VERILOG_FILES (and SYNTH_HDL_FRONTEND=slang for generated SystemVerilog) are supplied at job runtime.
 #
+# Same settings as CGRA-Flow's docker/config.mk + docker/constraint.sdc, which drive its
+# local-web-ui image:
+# - Flat synthesis (SYNTH_HIERARCHICAL=0) lets constants and unused ports be optimized
+#   across tiles; with hierarchy kept, asap7 had 390k cells for a 16-bit 2x2 CGRA vs 175k flat.
+# - -noshare skips Yosys' SAT resource sharing: it found nothing to share on a 4x4 CGRA
+#   (identical 854,771 cells) but took ~1 hour.
+# - The 1e6 clock period (ns on nangate45/sky130hd, ps on asap7) is deliberately loose, so
+#   timing repair does not bloat the netlist; layout here is for area and visualization.
+#
 # nangate45 is the default because it is the one that reliably finishes on a laptop:
-# a 2x2 CGRA routes in ~6 GB, while asap7 detailed route exceeds 32 GB even for a
-# 16-bit add+mem 2x2 CGRA. Routing layers come from each platform's own config.mk,
-# except asap7 which needs M2-M9.
+# the default 2x2 CGRA routes in well under 16 GB. asap7 detailed route still exceeds
+# 32 GB even for a 16-bit 2x2 CGRA, so it needs a large server.
 RUN set -e; \
     for plat in nangate45 asap7 sky130hd; do \
       d=/opt/orfs-flow/designs/$plat/CgraTemplateRTL; \
       mkdir -p $d; \
-      case $plat in \
-        asap7) util=15; density=0.3;  clk=10000 ;; \
-        *)     util=40; density=0.50; clk=10 ;; \
-      esac; \
       printf '%s\n' \
         "export PLATFORM               = $plat" \
         'export DESIGN_NAME            = CgraTemplateRTL' \
         '# VERILOG_FILES is supplied at make time: make VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang' \
         "export SDC_FILE               = $d/constraint.sdc" \
-        'export SYNTH_HIERARCHICAL     = 1' \
-        'export RTLMP_FLOW             = True' \
+        'export SYNTH_HIERARCHICAL     = 0' \
+        'export SYNTH_ARGS             = -noshare' \
         'export ENABLE_DPO             = True' \
-        "export CORE_UTILIZATION       = $util" \
+        'export CORE_UTILIZATION       = 30' \
         'export CORE_ASPECT_RATIO      = 1' \
-        'export GPL_ROUTABILITY_DRIVEN = 1' \
         'export CORE_MARGIN            = 5' \
-        "export PLACE_DENSITY          = $density" \
-        'export TNS_END_PERCENT        = 100' \
-        'export DETAILED_ROUTE_ARGS    = -verbose 1 -droute_end_iter 45' \
-        'export RECOVER_POWER          = 50' \
-        'export GLOBAL_ROUTE_ARGS      = -congestion_iterations 40 -verbose' \
-        'export REMOVE_CELLS_FOR_EQY   = TAPCELL*' \
-        'export SKIP_GATE_CLONING      = 1' \
+        'export PLACE_DENSITY          = 0.45' \
+        'export GPL_ROUTABILITY_DRIVEN = 1' \
         'export GPL_TIMING_DRIVEN      = 0' \
+        'export TNS_END_PERCENT        = 100' \
+        'export RECOVER_POWER          = 50' \
+        'export GLOBAL_ROUTE_ARGS      = -congestion_iterations 100 -verbose' \
+        'export DETAILED_ROUTE_ARGS    = -verbose 1 -droute_end_iter 45' \
+        'export REMOVE_CELLS_FOR_EQY   = TAPCELL*' \
         > $d/config.mk; \
       if [ $plat = asap7 ]; then \
         printf '%s\n' \
-          'export CTS_BUF_CELL           = BUFx8_ASAP7_75t_R' \
+          'export CTS_BUF_LIST           = BUFx8_ASAP7_75t_R' \
           'export MIN_ROUTING_LAYER      = M2' \
           'export MAX_ROUTING_LAYER      = M9' \
           >> $d/config.mk; \
@@ -166,7 +169,7 @@ RUN set -e; \
         '' \
         'set clk_name      core_clock' \
         'set clk_port_name clk' \
-        "set clk_period    $clk" \
+        'set clk_period    1000000' \
         'set clk_io_pct    0.2' \
         '' \
         'set clk_port [get_ports $clk_port_name]' \
