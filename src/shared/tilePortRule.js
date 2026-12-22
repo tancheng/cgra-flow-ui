@@ -159,16 +159,18 @@ const finiteDim = (value, fallback = DEFAULT_DIM) => {
  * topology and disabled tiles of every CGRA in a UI architecture. `topologyOf`
  * picks the topology the target (Neura or VectorCGRA) builds for a CGRA.
  * `tileOverrides` (yaml format) adds tiles disabled with `existence: false`.
+ * `sameSize: true` gives every CGRA `rows` x `columns`, for targets (Neura)
+ * whose yaml carries one CGRA size.
  */
-export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf, tileOverrides = [] }) => {
+export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf, tileOverrides = [], sameSize = false }) => {
   const specs = new Map();
   const defaultRows = finiteDim(rows);
   const defaultColumns = finiteDim(columns);
   const specOf = (key, cgra) => {
     if (!specs.has(key)) {
       specs.set(key, {
-        rows: finiteDim(cgra?.perCgraRows ?? cgra?.rows, defaultRows),
-        columns: finiteDim(cgra?.perCgraColumns ?? cgra?.columns, defaultColumns),
+        rows: sameSize ? defaultRows : finiteDim(cgra?.perCgraRows ?? cgra?.rows, defaultRows),
+        columns: sameSize ? defaultColumns : finiteDim(cgra?.perCgraColumns ?? cgra?.columns, defaultColumns),
         topology: topologyOf(cgra),
         disabledTiles: new Set()
       });

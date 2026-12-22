@@ -539,6 +539,29 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     assert.equal(computeTilePortUsage(arch.architecture).get('c1-1-1').count, 9);
   });
 
+  it('checks every CGRA with the one size the Neura yaml carries', () => {
+    const cgra = (x, n) => ({
+      x, y: 0, perCgraRows: n, perCgraColumns: n, intraTopology: 'KingMesh',
+      PEs: Array.from({ length: n * n }, (_, i) => ({ id: `c${x}-${i % n}-${Math.floor(i / n)}`, x: i % n, y: Math.floor(i / n) }))
+    });
+    const conn = (b) => ({
+      source: { peId: 'c1-2-2', direction: 'link' }, destination: { peId: `c1-${b}`, direction: 'link' }, bidirectional: false
+    });
+    // Neura builds CGRA (1,0) as 4x4 too (the first CGRA's size), where (2,2)
+    // is interior: eight king mesh ports plus three skip links.
+    const arch = {
+      architecture: {
+        multiCgraRows: 1, multiCgraColumns: 2,
+        CGRAs: [cgra(0, 4), cgra(1, 3)],
+        PEConnections: ['0-0', '0-1', '1-0'].map(conn)
+      }
+    };
+    assert.throws(() => convertJsonToYaml(arch), /CGRA \(1, 0\) Tile \(2, 2\) needs 11 ports/);
+    assert.equal(computeTilePortUsage(arch.architecture).get('c1-2-2').count, 11);
+    // VectorCGRA builds each CGRA with its own size: (2,2) is a 3x3 corner there.
+    convertArchitectureToVectorCGRAYaml(arch);
+  });
+
   it('skips the own port check of tiles disabled through raw tile_overrides', () => {
     const arch = grid(4, 4, []).architecture;
     arch.tile_overrides = [{ cgra_x: 0, cgra_y: 0, tile_x: 1, tile_y: 1, existence: false }];

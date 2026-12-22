@@ -234,9 +234,9 @@ export function convertJsonToYaml(jsonArchitecture) {
   assertTilePorts(
     portDefaults,
     linkOverrides,
-    // The yaml has one per_cgra_defaults.base_topology (the first CGRA's), so
-    // every CGRA is checked with it.
-    cgraSpecsFromArch(arch, { ...portDefaults, topologyOf: () => portDefaults.topology })
+    // The yaml has one per_cgra_defaults (the first CGRA's size and
+    // topology), so every CGRA is checked as the fabric Neura builds from it.
+    cgraSpecsFromArch(arch, { ...portDefaults, topologyOf: () => portDefaults.topology, sameSize: true })
   );
 
   // Build the target YAML structure matching coredac/dataflow ArchParser
