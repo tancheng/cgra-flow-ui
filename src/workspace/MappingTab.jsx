@@ -36,6 +36,24 @@ function opcodeToGraphPattern(opcode) {
   return `neura.${lowerOpcode}`;
 }
 
+/**
+ * Turns the mapper's reason into what to change in the Design tab.
+ */
+function mappingFailureHint(error) {
+  if (!error) return null;
+  const minII = error.match(/minimum II (\d+)/);
+  if (minII && /control memory items/.test(error)) {
+    return `Set the CGRA's Configuration Memory Entries (1. Design) to at least ${minII[1]}, or add tiles to lower the II.`;
+  }
+  if (/is not supported by any tile/.test(error)) {
+    return 'Enable that functional unit on at least one PE (1. Design).';
+  }
+  if (/no mapping found for any II/.test(error)) {
+    return 'Try more Configuration Memory Entries, more PEs, or more links between PEs (1. Design).';
+  }
+  return null;
+}
+
 function MappingTab({
   latestMappingJob,
   graphData,
@@ -149,6 +167,13 @@ function MappingTab({
 
     const config = statusConfig[status] || statusConfig.cancelled;
 
+    // Each failed kernel shows the mapper's reason (e.g. the minimum II exceeds
+    // the config memory entries, or no tile has a needed functional unit).
+    const failedBenchmarks =
+      rawBenchmarks && typeof rawBenchmarks === 'object' && !Array.isArray(rawBenchmarks)
+        ? Object.entries(rawBenchmarks).filter(([, result]) => result?.status === 'failed')
+        : [];
+
     return (
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -166,10 +191,29 @@ function MappingTab({
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           Benchmarks: {benchmarks}
         </Typography>
-        {latestMappingJob.error_message && (
-          <Typography variant="body2" sx={{ color: 'error.main' }}>
-            Error: {latestMappingJob.error_message}
-          </Typography>
+        {failedBenchmarks.length > 0 ? (
+          <Box data-testid="mapping-failure-reasons" sx={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+            {failedBenchmarks.map(([name, result]) => (
+              <Typography
+                key={name}
+                variant="body2"
+                sx={{ color: 'error.main', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+              >
+                <strong>{name.toUpperCase()}</strong> failed to map: {result.error || 'the mapper reported no reason'}
+                {mappingFailureHint(result.error) && (
+                  <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
+                    {mappingFailureHint(result.error)}
+                  </Box>
+                )}
+              </Typography>
+            ))}
+          </Box>
+        ) : (
+          latestMappingJob.error_message && (
+            <Typography variant="body2" sx={{ color: 'error.main', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              Error: {latestMappingJob.error_message}
+            </Typography>
+          )
         )}
         {packageUrl && (
           <Button
@@ -251,7 +295,7 @@ function MappingTab({
             const isSuccess = res?.status === 'success' || Boolean(instructionData?.[name]);
             const isActive = name === currentBenchmark;
             const label = ii != null ? `${name.toUpperCase()} · II=${ii}` : name.toUpperCase();
-            return (
+            const chip = (
               <Chip
                 key={name}
                 size="small"
@@ -269,6 +313,13 @@ function MappingTab({
                 variant={isActive ? 'filled' : 'outlined'}
                 sx={{ fontWeight: isActive ? 600 : 400 }}
               />
+            );
+            return isFailed && res?.error ? (
+              <Tooltip key={name} title={res.error}>
+                {chip}
+              </Tooltip>
+            ) : (
+              chip
             );
           })}
         </Box>

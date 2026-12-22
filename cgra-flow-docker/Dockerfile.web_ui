@@ -1,13 +1,44 @@
-FROM cgra/cgra-flow:web-ui-base
+ARG BASE_IMAGE=cgra/cgra-flow:web-ui-base
+FROM ${BASE_IMAGE}
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends vim && \
     rm -rf /var/lib/apt/lists/*
 
+# VectorCGRA master needs upstream PyMTL3 / pymtl3-net (the same pins as
+# CGRA-Flow's CI and local web UI image) and its PyOCN submodule.
+RUN pip install --no-cache-dir -U \
+        git+https://github.com/pymtl/pymtl3.git@23b906c0 \
+        git+https://github.com/cornell-brg/pymtl3-net.git@f843934 \
+        "hypothesis<6.177"
+
 WORKDIR /cgra/VectorCGRA
 
-RUN git pull && \
-    git checkout 44618d5
+RUN git fetch origin master && \
+    git checkout --force FETCH_HEAD && \
+    git submodule update --init --recursive
+
+# "Generate SVerilog" runs CGRA-Flow's generator (common/sverilog_gen.py), the
+# same code as the local web UI, so the RTL follows the user's architecture.
+# The mapper is rebuilt at CGRA-Flow's `dataflow` (Neura) pin, with CGRA-Flow's
+# C++-only build for an LLVM without MLIR Python bindings.
+ARG CGRA_FLOW_REF=master
+RUN git clone --depth 1 --branch "${CGRA_FLOW_REF}" https://github.com/tancheng/CGRA-Flow.git /tmp/cgra-flow && \
+    mkdir -p /cgra/CGRA-Flow/tools && \
+    cp -r /tmp/cgra-flow/common /cgra/CGRA-Flow/common && \
+    cp -r /tmp/cgra-flow/tools/build_dataflow.sh /tmp/cgra-flow/tools/cmake /cgra/CGRA-Flow/tools/ && \
+    git -C /tmp/cgra-flow ls-tree HEAD dataflow | awk '{print $3}' > /cgra/CGRA-Flow/dataflow.pin && \
+    rm -rf /tmp/cgra-flow && \
+    cd /cgra/CGRA-Flow && \
+    python3 -c "import common.sverilog_gen"
+
+RUN cd /cgra/dataflow && \
+    git fetch origin && \
+    git checkout --force "$(cat /cgra/CGRA-Flow/dataflow.pin)" && \
+    git submodule update --init --recursive && \
+    rm -rf build && \
+    ln -s /cgra/dataflow /cgra/CGRA-Flow/dataflow && \
+    LLVM_DIR_ROOT=/cgra/llvm-project/build bash /cgra/CGRA-Flow/tools/build_dataflow.sh
 
 # Set default working directory
 WORKDIR /cgra
