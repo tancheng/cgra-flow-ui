@@ -23,6 +23,7 @@ test('summarizeMlirErrors de-duplicates and returns null without diagnostics', (
   const repeated = 'k.mlir:1:1: error: operation neura.div is not supported by any tile\n'.repeat(2);
   assert.equal(summarizeMlirErrors(repeated), 'operation neura.div is not supported by any tile');
   assert.equal(summarizeMlirErrors('Segmentation fault'), null);
+  assert.equal(summarizeMlirErrors('/jobs/x/my kernel.mlir:9:3: error: no mapping found'), 'no mapping found');
   assert.equal(summarizeMlirErrors(''), null);
   assert.equal(summarizeMlirErrors('  neura.return {note = "error: misleading"} : () -> ()'), null);
 });

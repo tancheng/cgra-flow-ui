@@ -8,9 +8,9 @@
  * a final `error: <message>` line.
  */
 
-// A diagnostic line is `<loc>: error: <message>` or a bare `error: <message>`;
+// A diagnostic line is `<file>:<line>[:<col>]: error: <message>` or a bare `error: <message>`;
 // anchoring at the line start skips `error: ` inside printed IR attributes.
-const MLIR_ERROR_RE = /^(?:\S+: )?error: (.+)$/gm;
+const MLIR_ERROR_RE = /^(?:.+?:\d+(?::\d+)?: )?error: (.+)$/gm;
 
 /**
  * Returns the unique MLIR error messages in `text`, one per line, or null if
