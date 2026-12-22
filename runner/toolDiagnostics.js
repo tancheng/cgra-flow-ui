@@ -8,7 +8,9 @@
  * a final `error: <message>` line.
  */
 
-const MLIR_ERROR_RE = /\berror: (.+)$/gm;
+// A diagnostic line is `<loc>: error: <message>` or a bare `error: <message>`;
+// anchoring at the line start skips `error: ` inside printed IR attributes.
+const MLIR_ERROR_RE = /^(?:\S+: )?error: (.+)$/gm;
 
 /**
  * Returns the unique MLIR error messages in `text`, one per line, or null if

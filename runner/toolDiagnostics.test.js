@@ -24,6 +24,7 @@ test('summarizeMlirErrors de-duplicates and returns null without diagnostics', (
   assert.equal(summarizeMlirErrors(repeated), 'operation neura.div is not supported by any tile');
   assert.equal(summarizeMlirErrors('Segmentation fault'), null);
   assert.equal(summarizeMlirErrors(''), null);
+  assert.equal(summarizeMlirErrors('  neura.return {note = "error: misleading"} : () -> ()'), null);
 });
 
 test('sverilogGenFailureReason returns the final error line', () => {
