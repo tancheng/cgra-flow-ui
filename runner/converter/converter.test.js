@@ -563,7 +563,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     const bits = (arch) => yaml.load(convertArchitectureToVectorCGRAYaml(arch))
       .multi_cgra_defaults.memory['data bitwidth'];
     const base = grid(2, 2, []).architecture;
-    assert.equal(bits({ architecture: { ...base, dataBitwidth: 16 } }), 16);
-    assert.equal(bits({ architecture: base }), 32);
+    assert.equal(bits({ architecture: { ...base, dataBitwidth: 32 } }), 32);
+    assert.equal(bits({ architecture: base }), 16);
   });
 });

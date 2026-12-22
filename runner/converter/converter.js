@@ -266,7 +266,7 @@ export function convertJsonToYaml(jsonArchitecture) {
 
     link_defaults: {
       latency: 1,
-      bandwidth: arch.dataBitwidth ?? 32
+      bandwidth: arch.dataBitwidth ?? 16
     },
 
     link_overrides: linkOverrides,
