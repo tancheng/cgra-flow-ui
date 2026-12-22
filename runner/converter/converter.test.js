@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { convertJsonToYaml } from './converter.js';
-import { convertArchitectureToVectorCGRAYaml } from './vectorCgraConverter.js';
+import {
+  convertArchitectureToVectorCGRAYaml,
+  convertArchitectureToVectorCGRAYamlObject
+} from './vectorCgraConverter.js';
 import { computeTilePortUsage } from '../../src/shared/tilePortUsage.js';
 
 describe('Architecture Converter - Basic Structure', () => {
@@ -478,6 +481,35 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
       () => convertJsonToYaml(grid(4, 4, [...four, link([0, 0], [2, 1])])),
       /Tile \(0, 0\) needs 9 ports.*WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3/
     );
+  });
+
+  it('takes the port limit from the architecture', () => {
+    const two = [link([0, 0], [2, 0]), link([0, 0], [0, 2])];
+    // Both yamls carry the limit, 8 by default.
+    assert.equal(convertJsonToYaml(grid(4, 4, two)).per_cgra_defaults.max_ports_per_tile, 8);
+    assert.equal(convertArchitectureToVectorCGRAYamlObject(grid(4, 4, two)).cgra_defaults.max_ports_per_tile, 8);
+
+    // maxPortsPerTile: 6 lets the mesh corner take two skip links, not three.
+    const limited = (links) => {
+      const arch = grid(4, 4, links);
+      arch.architecture.maxPortsPerTile = 6;
+      return arch;
+    };
+    assert.equal(convertJsonToYaml(limited(two)).per_cgra_defaults.max_ports_per_tile, 6);
+    assert.equal(convertArchitectureToVectorCGRAYamlObject(limited(two)).cgra_defaults.max_ports_per_tile, 6);
+    const three = [...two, link([0, 0], [2, 2])];
+    assert.throws(() => convertJsonToYaml(limited(three)), /Tile \(0, 0\) needs 7 ports, but a tile has 6/);
+    assert.throws(() => convertArchitectureToVectorCGRAYaml(limited(three)), /Tile \(0, 0\) needs 7 ports, but a tile has 6/);
+    const usage = computeTilePortUsage(limited(three).architecture).get('pe-0-0');
+    assert.equal(usage.limit, 6);
+    assert.equal(usage.overLimit, true);
+
+    // VectorCGRA tiles have at most 8 ports.
+    for (const bad of [0, 9, '8', 2.5]) {
+      const arch = grid(3, 3, []);
+      arch.architecture.maxPortsPerTile = bad;
+      assert.throws(() => convertJsonToYaml(arch), /maxPortsPerTile is .* 1 to 8 ports/);
+    }
   });
 
   it('counts a ring as a mesh, the hardware VectorCGRA builds for it', () => {

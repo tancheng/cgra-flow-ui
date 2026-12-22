@@ -23,7 +23,8 @@ const peLabel = (meta) => (meta ? `(${meta.localColumn}, ${meta.localRow})` : '?
 /**
  * Lists and edits the custom links of one PE: links to any other PE of the
  * same CGRA, including non-adjacent ones. A link that would give either end
- * more than MAX_TILE_PORTS ports cannot be added.
+ * more ports than the architecture allows (maxPortsPerTile, default
+ * MAX_TILE_PORTS) cannot be added.
  */
 function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
   const [pending, setPending] = useState({ peId, destinationPeId: '' });
@@ -61,7 +62,7 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
     return over
       .map(
         ({ id, entry }) =>
-          `Tile ${peLabel(index.peById.get(id))} would need ${entry.count} ports, but a tile has ${MAX_TILE_PORTS}.`
+          `Tile ${peLabel(index.peById.get(id))} would need ${entry.count} ports, but a tile has ${entry.limit}.`
       )
       .join(' ');
   }, [architecture, peId, destinationPeId, destinationValid, bidirectional, index]);
@@ -80,7 +81,7 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
         sx={{ color: own?.overLimit ? 'error.main' : 'text.secondary' }}
         title={own?.ports.map((port) => port.name).join(' ')}
       >
-        Ports used: {own?.count ?? 0} / {MAX_TILE_PORTS} (edge-facing cardinal ports are reserved)
+        Ports used: {own?.count ?? 0} / {own?.limit ?? MAX_TILE_PORTS} (edge-facing cardinal ports are reserved)
       </Typography>
 
       {links.map((link) => {

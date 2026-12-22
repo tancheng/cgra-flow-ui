@@ -1,12 +1,35 @@
 // Per-tile port limit shared by the UI and the runner's converters.
 //
-// A tile has 8 data ports. It uses one port per neighbor offset it links to
+// The limit is a property of the target hardware: the architecture's
+// `maxPortsPerTile` (exported as `max_ports_per_tile` in the Neura and the
+// VectorCGRA yaml), 8 when unset, which is also the most VectorCGRA supports.
+//
+// A tile has that many data ports. It uses one port per neighbor offset it links to
 // (in either direction), and the cardinal ports facing the CGRA edge are
 // reserved for the data memory and inter-CGRA connections. Links between
 // non-adjacent tiles ("skip links") can only take the remaining ports. Neura
 // and VectorCGRA apply the same rule when they read an architecture.
 
+/** Default per-tile port limit, and the most VectorCGRA tiles support. */
 export const MAX_TILE_PORTS = 8;
+
+/**
+ * The per-tile port limit of a UI architecture (`maxPortsPerTile`) or of an
+ * architecture yaml (`per_cgra_defaults` / `cgra_defaults.max_ports_per_tile`),
+ * MAX_TILE_PORTS when unset. Throws for anything but an integer 1..MAX_TILE_PORTS.
+ */
+export const maxPortsOf = (arch) => {
+  const value = arch?.maxPortsPerTile
+    ?? arch?.per_cgra_defaults?.max_ports_per_tile
+    ?? arch?.cgra_defaults?.max_ports_per_tile
+    ?? MAX_TILE_PORTS;
+  if (!Number.isInteger(value) || value < 1 || value > MAX_TILE_PORTS) {
+    throw new Error(
+      `maxPortsPerTile is ${JSON.stringify(value)}, but a tile supports 1 to ${MAX_TILE_PORTS} ports`
+    );
+  }
+  return value;
+};
 
 const COMPASS_NAMES = {
   '1,0': 'EAST',
@@ -118,23 +141,24 @@ export const cgraTilePorts = ({ rows, columns, topology, disabledTiles = new Set
   return { ports, outside };
 };
 
-/** The message for a tile that needs more than MAX_TILE_PORTS ports. */
-export const tilePortMessage = (x, y, offsets) =>
-  `Tile (${x}, ${y}) needs ${offsets.length} ports, but a tile has ${MAX_TILE_PORTS} ` +
+/** The message for a tile that needs more than `maxPorts` ports. */
+export const tilePortMessage = (x, y, offsets, maxPorts = MAX_TILE_PORTS) =>
+  `Tile (${x}, ${y}) needs ${offsets.length} ports, but a tile has ${maxPorts} ` +
   `(edge-facing cardinal ports are reserved): ${offsets.map(([dx, dy]) => portName(dx, dy)).join(' ')}`;
 
 /**
- * One message per tile of the CGRA that needs more than MAX_TILE_PORTS ports,
- * plus one per link override that leaves the CGRA.
+ * One message per tile of the CGRA that needs more than `spec.maxPorts`
+ * (default MAX_TILE_PORTS) ports, plus one per link override that leaves the CGRA.
  */
 export const cgraTilePortErrors = (spec, overrides = []) => {
   const { ports, outside } = cgraTilePorts(spec, overrides);
+  const maxPorts = spec.maxPorts ?? MAX_TILE_PORTS;
   const errors = [];
   for (let y = 0; y < spec.rows; y += 1) {
     for (let x = 0; x < spec.columns; x += 1) {
       const offsets = ports.get(tileKey(x, y));
-      if (offsets && offsets.length > MAX_TILE_PORTS) {
-        errors.push(tilePortMessage(x, y, offsets));
+      if (offsets && offsets.length > maxPorts) {
+        errors.push(tilePortMessage(x, y, offsets, maxPorts));
       }
     }
   }
@@ -160,9 +184,12 @@ const finiteDim = (value, fallback = DEFAULT_DIM) => {
  * picks the topology the target (Neura or VectorCGRA) builds for a CGRA.
  * `tileOverrides` (yaml format) adds tiles disabled with `existence: false`.
  * `sameSize: true` gives every CGRA `rows` x `columns`, for targets (Neura)
- * whose yaml carries one CGRA size.
+ * whose yaml carries one CGRA size. `maxPorts` is the per-tile port limit.
  */
-export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf, tileOverrides = [], sameSize = false }) => {
+export const cgraSpecsFromArch = (
+  arch,
+  { rows, columns, topologyOf, tileOverrides = [], sameSize = false, maxPorts = MAX_TILE_PORTS }
+) => {
   const specs = new Map();
   const defaultRows = finiteDim(rows);
   const defaultColumns = finiteDim(columns);
@@ -172,6 +199,7 @@ export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf, tileOverrid
         rows: sameSize ? defaultRows : finiteDim(cgra?.perCgraRows ?? cgra?.rows, defaultRows),
         columns: sameSize ? defaultColumns : finiteDim(cgra?.perCgraColumns ?? cgra?.columns, defaultColumns),
         topology: topologyOf(cgra),
+        maxPorts,
         disabledTiles: new Set()
       });
     }
@@ -194,10 +222,10 @@ export const cgraSpecsFromArch = (arch, { rows, columns, topologyOf, tileOverrid
 
 /**
  * Applies link_overrides (Neura/VectorCGRA format) to the base links of each
- * CGRA and throws when a tile needs more than MAX_TILE_PORTS ports. Links
+ * CGRA and throws when a tile needs more than its CGRA's `maxPorts` ports. Links
  * between CGRAs use the reserved edge-facing ports and are not counted.
  * `specs` (from cgraSpecsFromArch) gives each CGRA's dimensions; CGRAs not in
- * it use `defaults` ({ rows, columns, topology }).
+ * it use `defaults` ({ rows, columns, topology, maxPorts }).
  */
 export const assertTilePorts = (defaults, linkOverrides = [], specs = new Map()) => {
   const perCgra = new Map([...specs.keys()].map((key) => [key, []]));

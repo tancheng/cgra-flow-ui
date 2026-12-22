@@ -3,7 +3,8 @@ import { DEFAULT_FUNCTION_UNITS } from '../../src/shared/functionalUnitMapping.j
 import {
   assertTilePorts,
   cgraSpecsFromArch,
-  generateLinkOverrides
+  generateLinkOverrides,
+  maxPortsOf
 } from '../../src/shared/tilePortRule.js';
 
 export { generateLinkOverrides };
@@ -229,7 +230,8 @@ export function convertJsonToYaml(jsonArchitecture) {
   const portDefaults = {
     rows: firstCgra.perCgraRows ?? DEFAULT_PER_CGRA_ROWS,
     columns: firstCgra.perCgraColumns ?? DEFAULT_PER_CGRA_COLUMNS,
-    topology: normalizeTopology(firstCgra.intraTopology || 'Mesh')
+    topology: normalizeTopology(firstCgra.intraTopology || 'Mesh'),
+    maxPorts: maxPortsOf(arch)
   };
   assertTilePorts(
     portDefaults,
@@ -256,6 +258,8 @@ export function convertJsonToYaml(jsonArchitecture) {
       rows: firstCgra.perCgraRows ?? DEFAULT_PER_CGRA_ROWS,
       columns: firstCgra.perCgraColumns ?? DEFAULT_PER_CGRA_COLUMNS,
       ctrl_mem_items: firstCgra.configMemoryEntries ?? DEFAULT_CTRL_MEM_ITEMS,
+      // Hardware limit on ports per tile; Neura checks the links against it.
+      max_ports_per_tile: portDefaults.maxPorts,
       base_topology: normalizeTopology(firstCgra.intraTopology || 'Mesh')
     },
 

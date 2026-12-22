@@ -1,5 +1,5 @@
 import yaml from 'js-yaml';
-import { assertTilePorts, cgraSpecsFromArch } from '../../src/shared/tilePortRule.js';
+import { assertTilePorts, cgraSpecsFromArch, maxPortsOf } from '../../src/shared/tilePortRule.js';
 import { generateLinkOverrides } from './converter.js';
 
 function positiveInt(value, fallback = null) {
@@ -217,7 +217,9 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
       // Intra-CGRA links: a mesh leaves out the diagonals.
       base_topology: /king/i.test(String(firstCgra.intraTopology ?? arch.cgra_defaults?.base_topology ?? 'mesh'))
         ? 'king_mesh'
-        : 'mesh'
+        : 'mesh',
+      // Hardware limit on ports per tile; VectorCGRA checks the links against it.
+      max_ports_per_tile: maxPortsOf(arch)
     },
     tile_defaults: {
       num_registers: arch.tile_defaults?.num_registers || 16,
@@ -282,7 +284,8 @@ export function convertArchitectureToVectorCGRAYamlObject(architectureData) {
   const portDefaults = {
     rows: vectorCgraYaml.cgra_defaults.rows,
     columns: vectorCgraYaml.cgra_defaults.columns,
-    topology: vectorCgraYaml.cgra_defaults.base_topology
+    topology: vectorCgraYaml.cgra_defaults.base_topology,
+    maxPorts: vectorCgraYaml.cgra_defaults.max_ports_per_tile
   };
   assertTilePorts(
     portDefaults,

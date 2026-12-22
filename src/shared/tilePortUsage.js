@@ -1,5 +1,6 @@
 import {
   MAX_TILE_PORTS,
+  maxPortsOf,
   cgraSpecsFromArch,
   cgraTilePorts,
   generateLinkOverrides,
@@ -18,8 +19,17 @@ const DEFAULT_SIZE = 4;
 
 const cgraKey = (x, y) => `${x ?? 0},${y ?? 0}`;
 
+/** The architecture's port limit; the default while the UI holds a bad value. */
+const usageLimit = (arch) => {
+  try {
+    return maxPortsOf(arch);
+  } catch {
+    return MAX_TILE_PORTS;
+  }
+};
+
 /**
- * Returns Map<peId, { ports: [{dx, dy, name}], count, overLimit }> for every
+ * Returns Map<peId, { ports: [{dx, dy, name}], count, limit, overLimit }> for every
  * enabled PE, for the links of `architecture` with its PE connections replaced
  * by `connections` (defaults to the architecture's PEConnections).
  */
@@ -27,7 +37,9 @@ export const computeTilePortUsage = (architecture, connections = architecture?.P
   const arch = { ...architecture, PEConnections: Array.isArray(connections) ? connections : [] };
   const cgras = Array.isArray(arch.CGRAs) ? arch.CGRAs : [];
   const first = cgras[0] ?? {};
+  const limit = usageLimit(arch);
   const specs = cgraSpecsFromArch(arch, {
+    maxPorts: limit,
     rows: Number(first.perCgraRows) || DEFAULT_SIZE,
     columns: Number(first.perCgraColumns) || DEFAULT_SIZE,
     // Neura exports carry one CGRA size and topology, the first CGRA's.
@@ -55,14 +67,15 @@ export const computeTilePortUsage = (architecture, connections = architecture?.P
       usage.set(pe.id, {
         ports: offsets.map(([dx, dy]) => ({ dx, dy, name: portName(dx, dy) })),
         count: offsets.length,
-        overLimit: offsets.length > MAX_TILE_PORTS
+        limit,
+        overLimit: offsets.length > limit
       });
     });
   });
   return usage;
 };
 
-/** One message per PE that needs more than MAX_TILE_PORTS ports. */
+/** One message per PE that needs more ports than the architecture's limit. */
 export const tilePortErrors = (architecture, connections) => {
   const coords = new Map();
   (architecture?.CGRAs || []).forEach((cgra) =>
@@ -72,7 +85,7 @@ export const tilePortErrors = (architecture, connections) => {
   computeTilePortUsage(architecture, connections).forEach((entry, peId) => {
     if (!entry.overLimit) return;
     const [x, y] = coords.get(peId) ?? [];
-    errors.push(tilePortMessage(x, y, entry.ports.map(({ dx, dy }) => [dx, dy])));
+    errors.push(tilePortMessage(x, y, entry.ports.map(({ dx, dy }) => [dx, dy]), entry.limit));
   });
   return errors;
 };
