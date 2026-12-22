@@ -127,6 +127,7 @@ RUN mkdir -p /opt/tools/install/OpenROAD/bin \
 #   across tiles; with hierarchy kept, asap7 had 390k cells for a 16-bit 2x2 CGRA vs 175k flat.
 # - -noshare skips Yosys' SAT resource sharing: it found nothing to share on a 4x4 CGRA
 #   (identical 854,771 cells) but took ~1 hour.
+# - SYNTH_MEMORY_MAX_BITS: config memories of 32+ entries exceed ORFS' 4096-bit default.
 # - The 1e6 clock period (ns on nangate45/sky130hd, ps on asap7) is deliberately loose, so
 #   timing repair does not bloat the netlist; layout here is for area and visualization.
 #
@@ -144,6 +145,7 @@ RUN set -e; \
         "export SDC_FILE               = $d/constraint.sdc" \
         'export SYNTH_HIERARCHICAL     = 0' \
         'export SYNTH_ARGS             = -noshare' \
+        'export SYNTH_MEMORY_MAX_BITS  = 131072' \
         'export ENABLE_DPO             = True' \
         'export CORE_UTILIZATION       = 30' \
         'export CORE_ASPECT_RATIO      = 1' \
