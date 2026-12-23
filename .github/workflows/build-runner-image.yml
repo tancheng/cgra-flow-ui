@@ -16,6 +16,11 @@ permissions:
   contents: read
   packages: write
 
+# Queue builds so two merges in a row never push `latest` at once or out of order.
+concurrency:
+  group: build-runner-image
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: tancheng/cgra-flow-runner
@@ -51,22 +56,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build slim runner image
-        run: |
-          docker build \
-            --provenance=false \
-            --sbom=false \
-            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
-            --label "org.opencontainers.image.description=Slim CGRA Flow mapping runner for cloud deployment" \
-            -t "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest" \
-            -t "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}" \
-            .
-          docker images "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+      # BuildKit pushes the layers itself. `docker build` + `docker push` on
+      # the runner's daemon failed every time with "unknown blob".
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Push slim runner image to GHCR
-        run: |
-          docker push "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest"
-          docker push "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+      - name: Build and push slim runner image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=Slim CGRA Flow mapping runner for cloud deployment
 
       - name: Trigger Render redeploy (if secret configured)
         env:
