@@ -613,3 +613,17 @@ describe('Custom links and the base topology', () => {
     assert.equal(added(arch('KingMesh'), 'pe-0-0', 'pe-2-0').length, 1);
   });
 });
+
+describe('CGRA size bound', () => {
+  it('refuses a CGRA too large to check instead of walking it', () => {
+    const input = {
+      architecture: {
+        CGRAs: [{ x: 0, y: 0, perCgraRows: 1e9, perCgraColumns: 1e9, intraTopology: 'Mesh', PEs: [] }],
+        PEConnections: []
+      }
+    };
+    const t0 = Date.now();
+    assert.throws(() => convertJsonToYaml(input), /at most 4096 tiles/);
+    assert.ok(Date.now() - t0 < 1000);
+  });
+});

@@ -171,6 +171,8 @@ export const cgraTilePortErrors = (spec, overrides = []) => {
 };
 
 const DEFAULT_DIM = 4;
+/** Largest CGRA (in tiles) the port check accepts. */
+export const MAX_CGRA_TILES = 64 * 64;
 
 /** A finite positive integer CGRA dimension, else `fallback`. */
 export const finiteDim = (value, fallback = DEFAULT_DIM) => {
@@ -241,6 +243,13 @@ export const assertTilePorts = (defaults, linkOverrides = [], specs = new Map())
   [...perCgra.keys()].sort().forEach((cgra) => {
     const raw = specs.get(cgra) ?? defaults;
     const spec = { ...raw, rows: finiteDim(raw.rows), columns: finiteDim(raw.columns) };
+    // The check walks every tile, so a bogus size must not stall the worker.
+    if (spec.rows * spec.columns > MAX_CGRA_TILES) {
+      throw new Error(
+        `CGRA (${cgra.replace(',', ', ')}) is ${spec.columns}x${spec.rows}; ` +
+        `a CGRA has at most ${MAX_CGRA_TILES} tiles.`
+      );
+    }
     const prefix = perCgra.size > 1 ? `CGRA (${cgra.replace(',', ', ')}) ` : '';
     cgraTilePortErrors(spec, perCgra.get(cgra)).forEach((e) => errors.push(prefix + e));
   });
