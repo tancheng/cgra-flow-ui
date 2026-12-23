@@ -57,6 +57,20 @@ export const normalizeTopology = (topology = 'mesh') => {
   return 'mesh';
 };
 
+/**
+ * True when the CGRA's base topology already links the two PEs both ways
+ * (cardinal neighbors, plus diagonals in a king mesh). A custom link between
+ * them would change nothing, and a one-way one could not take away the base
+ * link going back, so the editor does not offer it.
+ */
+export const isBaseNeighbor = (from, to) => {
+  const dx = Math.abs(Number(to?.pe?.x ?? 0) - Number(from?.pe?.x ?? 0));
+  const dy = Math.abs(Number(to?.pe?.y ?? 0) - Number(from?.pe?.y ?? 0));
+  if (dx + dy === 1) return true;
+  return dx === 1 && dy === 1 &&
+    normalizeTopology(from?.cgra?.intraTopology || 'Mesh') === 'king_mesh';
+};
+
 /** Offsets of the cardinal ports facing the edge of a rows x columns CGRA. */
 export const reservedOffsets = (x, y, rows, columns) => {
   const offsets = [];
