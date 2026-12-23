@@ -43,6 +43,7 @@ import {
   updatePeConnectionsForDirection
 } from './workspace/peConnections.js';
 import { collectArchitectureOps } from './workspace/opMapping';
+import { submitVerilogGenerationJob, waitForJob } from './workspace/services/verificationService';
 import { DEFAULT_FUNCTION_UNITS } from './shared/functionalUnitMapping.js';
 import {
   DesignTab,
@@ -119,7 +120,10 @@ function Workspace() {
   const [model] = useState(() => Model.fromJson(mainLayout));
   const [activeTabComponent, setActiveTabComponent] = useState('design');
   const [currentBenchmark, setCurrentBenchmark] = useState(null);
-  const [sverilogDone, setSverilogDone] = useState(false);
+  // JSON of the architecture the latest successful SVerilog was generated from. SVerilog is
+  // only "ready" while the current architecture still matches it, so editing the design
+  // invalidates it and Synthesize / Layout regenerate it instead of using a stale netlist.
+  const [sverilogArchKey, setSverilogArchKey] = useState(null);
   const [sverilogTriggerCount, setSverilogTriggerCount] = useState(0);
   const [testsTriggerCount, setTestsTriggerCount] = useState(0);
   const [customKernel, setCustomKernel] = useState(null);
@@ -129,7 +133,7 @@ function Workspace() {
       wakeCloudRunner();
     }
   }, [demoMode]);
-  const handleSverilogSuccess = useCallback(() => setSverilogDone(true), []);
+  const handleSverilogSuccess = useCallback((archKey) => setSverilogArchKey(archKey ?? null), []);
   // Benchmark index loaded from public/benchmark_ops_index.json
   const [benchmarkIndex, setBenchmarkIndex] = useState(null);
   const [availableBenchmarks, setAvailableBenchmarks] = useState(DEFAULT_BENCHMARKS);
@@ -532,6 +536,8 @@ function Workspace() {
   }, [hasUnsavedChanges, projectId, appState, saving, showError, isLocked]);
 
   const architecture = appState?.architecture;
+  const architectureKey = useMemo(() => JSON.stringify(architecture ?? null), [architecture]);
+  const sverilogDone = sverilogArchKey !== null && sverilogArchKey === architectureKey;
 
   const setValueAtPath = useCallback((object, keyPath, value) => {
     const keys = Array.isArray(keyPath) ? keyPath : keyPath.split('.');
@@ -951,6 +957,26 @@ function Workspace() {
     selectTabByComponent('verification');
   }, [isLocked, hasUnsavedChanges, handleSaveToSupabase, selectTabByComponent]);
 
+  // The runner generates SVerilog from the saved project, so save first and return the key
+  // of the architecture that generation will actually see.
+  const prepareSverilogGeneration = useCallback(async () => {
+    if (hasUnsavedChanges) {
+      await handleSaveToSupabase();
+    }
+    return architectureKey;
+  }, [hasUnsavedChanges, handleSaveToSupabase, architectureKey]);
+
+  // Synthesis and layout always run on the SVerilog of the current architecture: if there is
+  // none yet (or the design changed since), generate it first instead of failing or falling
+  // back to an unrelated bundled design.
+  const ensureSverilog = useCallback(async () => {
+    if (sverilogDone) return;
+    const archKey = await prepareSverilogGeneration();
+    const verilogJobId = await submitVerilogGenerationJob(projectId);
+    await waitForJob(verilogJobId);
+    setSverilogArchKey(archKey);
+  }, [sverilogDone, prepareSverilogGeneration, projectId]);
+
   const handleJumpToTests = useCallback(async () => {
     if (isLocked) return;
     if (hasUnsavedChanges) {
@@ -1128,6 +1154,7 @@ function Workspace() {
               architecture={architecture}
               projectId={projectId}
               onSverilogSuccess={handleSverilogSuccess}
+              onBeforeSverilogGenerate={prepareSverilogGeneration}
               demoMode={demoMode}
               autoTriggerKey={sverilogTriggerCount}
               testsAutoTriggerKey={testsTriggerCount}
@@ -1140,6 +1167,7 @@ function Workspace() {
             <LayoutTab
               projectId={projectId}
               sverilogReady={sverilogDone}
+              ensureSverilog={ensureSverilog}
               demoMode={demoMode}
               architectureData={{ version: 1, architecture }}
             />
@@ -1150,7 +1178,7 @@ function Workspace() {
           return null;
       }
     },
-    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, handleDesignBenchmarkChange, handleJumpToSverilog, handleJumpToTests, handleCurrentBenchmarkChange, handleUploadCustomKernel, handleClearCustomKernel, customKernel, availableBenchmarks, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, sverilogTriggerCount, testsTriggerCount, handleSverilogSuccess, demoMode]
+    [architecture, selection, handlePropertyChange, handleApplyAIConfig, mappingInfo, isLocked, handleCompileAndMap, handleDesignBenchmarkChange, handleJumpToSverilog, handleJumpToTests, handleCurrentBenchmarkChange, handleUploadCustomKernel, handleClearCustomKernel, customKernel, availableBenchmarks, latestMappingJob, graphData, instructionData, handleStartMapping, getSelectedBenchmarkNames, currentBenchmark, projectId, sverilogDone, sverilogTriggerCount, testsTriggerCount, handleSverilogSuccess, prepareSverilogGeneration, ensureSverilog, demoMode]
   );
 
   const factory = useCallback(

@@ -72,7 +72,7 @@ COPY --from=orfs /orfs-stage/yosys /opt/tools/install/yosys
 # interfere with the Ubuntu 24.04 system libs already in this image.
 COPY --from=orfs /orfs-stage/libs/ /opt/orfs-libs/
 
-# Copy the OpenROAD Flow Scripts (Makefile, TCL scripts, asap7 PDK, etc.).
+# Copy the OpenROAD Flow Scripts (Makefile, TCL scripts, nangate45/asap7/sky130hd PDKs, etc.).
 # The full PnR pipeline (synth→place→route→finish) is driven by ORFS;
 # graywolf/qrouter/magic are NOT needed.
 COPY --from=orfs /orfs-stage/flow/ /opt/orfs-flow/
@@ -97,44 +97,81 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         time \
     && rm -rf /var/lib/apt/lists/*
 
+# KLayout renders layout.png at the end of the layout job (ORFS scripts/klayout.sh);
+# -zz runs it headless.
+RUN apt-get update && apt-get install -y --no-install-recommends klayout \
+    && rm -rf /var/lib/apt/lists/*
+ENV KLAYOUT_CMD=/usr/bin/klayout
+RUN sed -i '$c $KLAYOUT_CMD "$@" -zz' /opt/orfs-flow/scripts/klayout.sh
+
+# CACTI estimates the scratchpad (SPM) area/power in synthesis jobs; the runner fills in
+# /cgra/cacti/spm_template.cfg, which only exists in this fork.
+RUN git clone https://github.com/tancheng/cacti.git /cgra/cacti \
+    && git -C /cgra/cacti checkout 340c9f1 \
+    && make -C /cgra/cacti -j"$(nproc)" \
+    && test -x /cgra/cacti/cacti && test -f /cgra/cacti/spm_template.cfg
+
 # Create a compatibility symlink for OpenROAD at the path ORFS expects.
 # Yosys is already at its expected path (/opt/tools/install/yosys) via COPY.
 RUN mkdir -p /opt/tools/install/OpenROAD/bin \
     && ln -sf /usr/local/bin/openroad /opt/tools/install/OpenROAD/bin/openroad
 
-# Pre-create the CgraTemplateRTL ORFS design config.
-# VERILOG_FILES points to /layout/design_sv2v.v which is written at job runtime.
-RUN mkdir -p /opt/orfs-flow/designs/asap7/CgraTemplateRTL \
-    && printf '%s\n' \
-        'export PLATFORM               = asap7' \
+# Pre-create a CgraTemplateRTL ORFS design config for every platform the UI offers.
+# The runner picks /opt/orfs-flow/designs/<platform>/CgraTemplateRTL/config.mk from
+# job.info.platform and defaults to nangate45 (runner/orfsPlatform.js).
+# VERILOG_FILES (and SYNTH_HDL_FRONTEND=slang for generated SystemVerilog) are supplied at job runtime.
+#
+# Same settings as CGRA-Flow's docker/config.mk + docker/constraint.sdc, which drive its
+# local-web-ui image:
+# - Flat synthesis (SYNTH_HIERARCHICAL=0) lets constants and unused ports be optimized
+#   across tiles; with hierarchy kept, asap7 had 390k cells for a 16-bit 2x2 CGRA vs 175k flat.
+# - -noshare skips Yosys' SAT resource sharing: it found nothing to share on a 4x4 CGRA
+#   (identical 854,771 cells) but took ~1 hour.
+# - SYNTH_MEMORY_MAX_BITS: config memories of 32+ entries exceed ORFS' 4096-bit default.
+# - The 1e6 clock period (ns on nangate45/sky130hd, ps on asap7) is deliberately loose, so
+#   timing repair does not bloat the netlist; layout here is for area and visualization.
+#
+# nangate45 is the default because it is the one that reliably finishes on a laptop:
+# the default 2x2 CGRA routes in well under 16 GB. asap7 detailed route still exceeds
+# 32 GB even for a 16-bit 2x2 CGRA, so it needs a large server.
+RUN set -e; \
+    for plat in nangate45 asap7 sky130hd; do \
+      d=/opt/orfs-flow/designs/$plat/CgraTemplateRTL; \
+      mkdir -p $d; \
+      printf '%s\n' \
+        "export PLATFORM               = $plat" \
         'export DESIGN_NAME            = CgraTemplateRTL' \
-        '# VERILOG_FILES is supplied at make time: make VERILOG_FILES=/layout/design_sv2v.v' \
-        'export SDC_FILE               = /opt/orfs-flow/designs/asap7/CgraTemplateRTL/constraint.sdc' \
-        'export SYNTH_HIERARCHICAL     = 1' \
-        'export RTLMP_FLOW             = True' \
+        '# VERILOG_FILES is supplied at make time: make VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang' \
+        "export SDC_FILE               = $d/constraint.sdc" \
+        'export SYNTH_HIERARCHICAL     = 0' \
+        'export SYNTH_ARGS             = -noshare' \
+        'export SYNTH_MEMORY_MAX_BITS  = 131072' \
         'export ENABLE_DPO             = True' \
-        'export CORE_UTILIZATION       = 15' \
+        'export CORE_UTILIZATION       = 30' \
         'export CORE_ASPECT_RATIO      = 1' \
-        'export GPL_ROUTABILITY_DRIVEN = 1' \
         'export CORE_MARGIN            = 5' \
-        'export PLACE_DENSITY          = 0.3' \
-        'export TNS_END_PERCENT        = 100' \
-        'export CTS_BUF_CELL           = BUFx8_ASAP7_75t_R' \
-        'export DETAILED_ROUTE_ARGS    = -bottom_routing_layer M2 -top_routing_layer M9 -save_guide_updates -verbose 1 -droute_end_iter 45' \
-        'export RECOVER_POWER          = 50' \
-        'export MIN_ROUTING_LAYER      = M2' \
-        'export MAX_ROUTING_LAYER      = M9' \
-        'export GLOBAL_ROUTE_ARGS      = -congestion_iterations 40 -verbose' \
-        'export REMOVE_CELLS_FOR_EQY   = TAPCELL*' \
-        'export SKIP_GATE_CLONING      = 1' \
+        'export PLACE_DENSITY          = 0.45' \
+        'export GPL_ROUTABILITY_DRIVEN = 1' \
         'export GPL_TIMING_DRIVEN      = 0' \
-        > /opt/orfs-flow/designs/asap7/CgraTemplateRTL/config.mk \
-    && printf '%s\n' \
+        'export TNS_END_PERCENT        = 100' \
+        'export RECOVER_POWER          = 50' \
+        'export GLOBAL_ROUTE_ARGS      = -congestion_iterations 100 -verbose' \
+        'export DETAILED_ROUTE_ARGS    = -verbose 1 -droute_end_iter 45' \
+        'export REMOVE_CELLS_FOR_EQY   = TAPCELL*' \
+        > $d/config.mk; \
+      if [ $plat = asap7 ]; then \
+        printf '%s\n' \
+          'export CTS_BUF_LIST           = BUFx8_ASAP7_75t_R' \
+          'export MIN_ROUTING_LAYER      = M2' \
+          'export MAX_ROUTING_LAYER      = M9' \
+          >> $d/config.mk; \
+      fi; \
+      printf '%s\n' \
         'current_design CgraTemplateRTL' \
         '' \
         'set clk_name      core_clock' \
         'set clk_port_name clk' \
-        'set clk_period    10000' \
+        'set clk_period    1000000' \
         'set clk_io_pct    0.2' \
         '' \
         'set clk_port [get_ports $clk_port_name]' \
@@ -145,7 +182,8 @@ RUN mkdir -p /opt/orfs-flow/designs/asap7/CgraTemplateRTL \
         '' \
         'set_input_delay  [expr $clk_period * $clk_io_pct] -clock $clk_name $non_clock_inputs' \
         'set_output_delay [expr $clk_period * $clk_io_pct] -clock $clk_name [all_outputs]' \
-        > /opt/orfs-flow/designs/asap7/CgraTemplateRTL/constraint.sdc
+        > $d/constraint.sdc; \
+    done
 
 # Refresh ldconfig so /opt/orfs-libs and tool library dirs are registered
 RUN echo /opt/orfs-libs > /etc/ld.so.conf.d/orfs-libs.conf && \
@@ -164,7 +202,11 @@ RUN printf '#!/bin/sh\nexport LD_LIBRARY_PATH=/opt/orfs-libs:/opt/OpenROAD/lib${
 RUN openroad -version \
     && /opt/tools/install/yosys/bin/yosys -V \
     && test -f /opt/orfs-flow/Makefile \
-    && test -f /opt/orfs-flow/designs/asap7/CgraTemplateRTL/config.mk
+    && test -f /opt/orfs-flow/designs/nangate45/CgraTemplateRTL/config.mk \
+    && test -f /opt/orfs-flow/designs/asap7/CgraTemplateRTL/config.mk \
+    && test -f /opt/orfs-flow/designs/sky130hd/CgraTemplateRTL/config.mk \
+    && klayout -v \
+    && test -x /cgra/cacti/cacti
 
 WORKDIR /cgra
 

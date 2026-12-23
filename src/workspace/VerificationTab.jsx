@@ -8,6 +8,7 @@ function VerificationTab({
   architecture,
   projectId,
   onSverilogSuccess,
+  onBeforeSverilogGenerate,
   demoMode = false,
   autoTriggerKey = 0,
   testsAutoTriggerKey = 0,
@@ -71,6 +72,7 @@ function VerificationTab({
             architecture={architecture}
             projectId={projectId}
             onSverilogSuccess={onSverilogSuccess}
+            onBeforeGenerate={onBeforeSverilogGenerate}
             demoMode={demoMode}
             autoTriggerKey={autoTriggerKey}
           />
@@ -84,6 +86,7 @@ VerificationTab.propTypes = {
   architecture: PropTypes.object,
   projectId: PropTypes.string,
   onSverilogSuccess: PropTypes.func,
+  onBeforeSverilogGenerate: PropTypes.func,
   demoMode: PropTypes.bool,
   autoTriggerKey: PropTypes.number,
   testsAutoTriggerKey: PropTypes.number,

@@ -11,7 +11,8 @@ test.describe('Canvas rendering', () => {
     const peLayer = page.locator('svg .layer-pe-nodes');
     await expect(peLayer).toBeVisible();
     const peNodes = peLayer.locator('g.pe-node');
-    await expect(peNodes).toHaveCount(16);
+    // Default design: one 2x2 CGRA (src/workspace/app_data.js).
+    await expect(peNodes).toHaveCount(4);
 
     const cgraConnectionsLayer = page.locator('svg .layer-cgra-connections');
     await expect(cgraConnectionsLayer).toBeVisible();
@@ -23,7 +24,8 @@ test.describe('Canvas rendering', () => {
     await expect(peConnectionsLayer).toBeVisible();
     const peConnectionLocator = peConnectionsLayer.locator('line.pe-connection');
     const peConnectionCount = await peConnectionLocator.count();
-    expect(peConnectionCount).toBe(48);
+    // 4 mesh links in a 2x2 CGRA, each drawn as two SVG lines.
+    expect(peConnectionCount).toBe(8);
     let peHasVisible = false;
     for (let index = 0; index < peConnectionCount; index += 1) {
       const connection = peConnectionLocator.nth(index);
