@@ -1,5 +1,14 @@
 import yaml from 'js-yaml';
 import { DEFAULT_FUNCTION_UNITS } from '../../src/shared/functionalUnitMapping.js';
+import {
+  assertTilePorts,
+  cgraSpecsFromArch,
+  finiteDim,
+  generateLinkOverrides,
+  maxPortsOf
+} from '../../src/shared/tilePortRule.js';
+
+export { generateLinkOverrides };
 
 // Default values used when not specified in the input JSON
 const DEFAULT_PER_CGRA_ROWS = 4;
@@ -199,51 +208,6 @@ function generateTileOverrides(cgras, defaultFuTypes) {
 }
 
 /**
- * Generates link overrides for explicitly disabled intra-CGRA PE connections.
- * @param {Object} arch - Architecture object from the UI
- * @returns {Array} - Array of link override objects
- */
-function generateLinkOverrides(arch) {
-  const connections = Array.isArray(arch?.PEConnections) ? arch.PEConnections : [];
-  if (connections.length === 0) return [];
-
-  const peLookup = new Map();
-  (arch.CGRAs || []).forEach(cgra => {
-    const cgraX = cgra.x ?? 0;
-    const cgraY = cgra.y ?? 0;
-    (cgra.PEs || []).forEach(pe => {
-      if (pe?.id) {
-        peLookup.set(pe.id, { cgraX, cgraY, tileX: pe.x ?? 0, tileY: pe.y ?? 0 });
-      }
-    });
-  });
-
-  const overrides = [];
-  connections.forEach(conn => {
-    const isDisabled = conn?.disabled === true || conn?.enabled === false;
-    if (!isDisabled) return;
-
-    const src = peLookup.get(conn?.from?.peId);
-    const dst = peLookup.get(conn?.to?.peId);
-    if (!src || !dst) return;
-
-    overrides.push({
-      src_cgra_x: src.cgraX,
-      src_cgra_y: src.cgraY,
-      dst_cgra_x: dst.cgraX,
-      dst_cgra_y: dst.cgraY,
-      src_tile_x: src.tileX,
-      src_tile_y: src.tileY,
-      dst_tile_x: dst.tileX,
-      dst_tile_y: dst.tileY,
-      existence: false
-    });
-  });
-
-  return overrides;
-}
-
-/**
  * Converts CGRA Flow UI JSON architecture to dataflow YAML format
  * @param {Object} jsonArchitecture - The JSON architecture from the UI
  * @returns {Object} - YAML-compatible object structure
@@ -264,6 +228,20 @@ export function convertJsonToYaml(jsonArchitecture) {
   const defaultFuTypes = deriveDefaultFuTypes(cgras);
   const tileOverrides = generateTileOverrides(cgras, defaultFuTypes);
   const linkOverrides = generateLinkOverrides(arch);
+  // Normalized once, so the port check and the yaml use the same size.
+  const portDefaults = {
+    rows: finiteDim(firstCgra.perCgraRows, DEFAULT_PER_CGRA_ROWS),
+    columns: finiteDim(firstCgra.perCgraColumns, DEFAULT_PER_CGRA_COLUMNS),
+    topology: normalizeTopology(firstCgra.intraTopology || 'Mesh'),
+    maxPorts: maxPortsOf(arch)
+  };
+  assertTilePorts(
+    portDefaults,
+    linkOverrides,
+    // The yaml has one per_cgra_defaults (the first CGRA's size and
+    // topology), so every CGRA is checked as the fabric Neura builds from it.
+    cgraSpecsFromArch(arch, { ...portDefaults, topologyOf: () => portDefaults.topology, sameSize: true })
+  );
 
   // Build the target YAML structure matching coredac/dataflow ArchParser
   const yamlStructure = {
@@ -279,9 +257,11 @@ export function convertJsonToYaml(jsonArchitecture) {
     },
 
     per_cgra_defaults: {
-      rows: firstCgra.perCgraRows ?? DEFAULT_PER_CGRA_ROWS,
-      columns: firstCgra.perCgraColumns ?? DEFAULT_PER_CGRA_COLUMNS,
+      rows: portDefaults.rows,
+      columns: portDefaults.columns,
       ctrl_mem_items: firstCgra.configMemoryEntries ?? DEFAULT_CTRL_MEM_ITEMS,
+      // Hardware limit on ports per tile; Neura checks the links against it.
+      max_ports_per_tile: portDefaults.maxPorts,
       base_topology: normalizeTopology(firstCgra.intraTopology || 'Mesh')
     },
 
@@ -292,7 +272,7 @@ export function convertJsonToYaml(jsonArchitecture) {
 
     link_defaults: {
       latency: 1,
-      bandwidth: arch.dataBitwidth ?? 32
+      bandwidth: arch.dataBitwidth ?? 16
     },
 
     link_overrides: linkOverrides,

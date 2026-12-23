@@ -22,7 +22,7 @@ test.describe('Canvas rendering', () => {
 
     const peConnectionsLayer = page.locator('svg .layer-pe-connections');
     await expect(peConnectionsLayer).toBeVisible();
-    const peConnectionLocator = peConnectionsLayer.locator('line.pe-connection');
+    const peConnectionLocator = peConnectionsLayer.locator('path.pe-connection');
     const peConnectionCount = await peConnectionLocator.count();
     // 4 mesh links in a 2x2 CGRA, each drawn as two SVG lines.
     expect(peConnectionCount).toBe(8);

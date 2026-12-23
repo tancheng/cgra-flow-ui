@@ -3,7 +3,7 @@ import { test, expect } from './fixtures.js';
 test.describe('PE Connections', () => {
   test('creates PE links when adding new CGRAs', async ({ workspacePage: page }) => {
 
-    const peConnections = page.locator('svg .layer-pe-connections line.pe-connection');
+    const peConnections = page.locator('svg .layer-pe-connections path.pe-connection');
     const initialConnectionCount = await peConnections.count();
     expect(initialConnectionCount).toBe(8);
 

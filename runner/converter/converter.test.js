@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { convertJsonToYaml } from './converter.js';
+import { computeTilePortUsage } from '../../src/shared/tilePortUsage.js';
+import { addCustomPeLink } from '../../src/workspace/peConnections.js';
 
 describe('Architecture Converter - Basic Structure', () => {
   it('should convert minimal architecture with single CGRA', () => {
@@ -438,5 +440,190 @@ describe('Architecture Converter - Multi-CGRA', () => {
 
     assert.equal(result.multi_cgra_defaults.rows, 2);
     assert.equal(result.multi_cgra_defaults.columns, 2);
+  });
+});
+
+describe('Architecture Converter - Links between non-adjacent PEs', () => {
+  const grid = (rows, columns, connections, intraTopology = 'Mesh') => ({
+    architecture: {
+      CGRAs: [{
+        id: 'cgra-0', x: 0, y: 0, perCgraRows: rows, perCgraColumns: columns, intraTopology,
+        PEs: Array.from({ length: rows * columns }, (_, i) => ({
+          id: `pe-${i % columns}-${Math.floor(i / columns)}`, x: i % columns, y: Math.floor(i / columns)
+        }))
+      }],
+      PEConnections: connections
+    }
+  });
+  const link = ([sx, sy], [dx, dy], bidirectional = true) => ({
+    source: { peId: `pe-${sx}-${sy}`, direction: 'link' },
+    destination: { peId: `pe-${dx}-${dy}`, direction: 'link' },
+    bidirectional
+  });
+
+  it('exports skip links in both directions', () => {
+    const result = convertJsonToYaml(grid(3, 3, [link([0, 0], [2, 0])]));
+    const pairs = result.link_overrides.map(
+      (ov) => `${ov.src_tile_x},${ov.src_tile_y}->${ov.dst_tile_x},${ov.dst_tile_y}:${ov.existence}`
+    );
+    assert.deepEqual(pairs.sort(), ['0,0->2,0:true', '2,0->0,0:true']);
+  });
+
+  it('rejects a tile that needs more than 8 ports', () => {
+    // The 4x4 mesh corner (0,0) uses E and N and W/S are reserved: four skip
+    // links fit, a fifth one does not.
+    const four = [link([0, 0], [2, 0]), link([0, 0], [0, 2]), link([0, 0], [2, 2]), link([0, 0], [3, 3])];
+    convertJsonToYaml(grid(4, 4, four));
+    assert.throws(
+      () => convertJsonToYaml(grid(4, 4, [...four, link([0, 0], [2, 1])])),
+      /Tile \(0, 0\) needs 9 ports.*WEST SOUTH NORTH X0Y2 EAST X2Y0 X2Y1 X2Y2 X3Y3/
+    );
+  });
+
+  it('takes the port limit from the architecture', () => {
+    const two = [link([0, 0], [2, 0]), link([0, 0], [0, 2])];
+    // The Neura yaml carries the limit, 8 by default.
+    assert.equal(convertJsonToYaml(grid(4, 4, two)).per_cgra_defaults.max_ports_per_tile, 8);
+
+    // maxPortsPerTile: 6 lets the mesh corner take two skip links, not three.
+    const limited = (links) => {
+      const arch = grid(4, 4, links);
+      arch.architecture.maxPortsPerTile = 6;
+      return arch;
+    };
+    assert.equal(convertJsonToYaml(limited(two)).per_cgra_defaults.max_ports_per_tile, 6);
+    const three = [...two, link([0, 0], [2, 2])];
+    assert.throws(() => convertJsonToYaml(limited(three)), /Tile \(0, 0\) needs 7 ports, but a tile has 6/);
+    const usage = computeTilePortUsage(limited(three).architecture).get('pe-0-0');
+    assert.equal(usage.limit, 6);
+    assert.equal(usage.overLimit, true);
+
+    // VectorCGRA tiles have at most 8 ports.
+    for (const bad of [0, 9, '8', 2.5]) {
+      const arch = grid(3, 3, []);
+      arch.architecture.maxPortsPerTile = bad;
+      assert.throws(() => convertJsonToYaml(arch), /maxPortsPerTile is .* 1 to 8 ports/);
+    }
+  });
+
+  it('exports the CGRA size the port check used', () => {
+    const sized = (rows, columns) => {
+      const arch = grid(2, 2, []);
+      Object.assign(arch.architecture.CGRAs[0], { perCgraRows: rows, perCgraColumns: columns });
+      return convertJsonToYaml(arch).per_cgra_defaults;
+    };
+    assert.deepEqual([sized(2.5, 3).rows, sized(2.5, 3).columns], [2, 3]);
+    assert.deepEqual([sized(0, 'x').rows, sized(0, 'x').columns], [4, 4]);
+  });
+
+  it('leaves out a skip link to a disabled PE', () => {
+    // Draw (0,0) -> (2,0), then disable (2,0): Neura and VectorCGRA build no
+    // link to a disabled tile, so the yaml does not carry it.
+    const arch = grid(3, 3, [link([0, 0], [2, 0])]);
+    arch.architecture.CGRAs[0].PEs.find((pe) => pe.id === 'pe-2-0').disabled = true;
+    assert.deepEqual(convertJsonToYaml(arch).link_overrides.filter((ov) => ov.existence), []);
+    assert.equal(computeTilePortUsage(arch.architecture).get('pe-0-0').count, 4);
+  });
+
+  it('counts a ring as a mesh, the hardware VectorCGRA builds for it', () => {
+    // Interior tile (1,1) of a 4x4 has four mesh ports; five skip links make 9.
+    const five = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map((d) => link([1, 1], d, false));
+    for (const topology of ['Ring', 'Mesh']) {
+      assert.throws(() => convertJsonToYaml(grid(4, 4, five, topology)), /Tile \(1, 1\) needs 9 ports/);
+    }
+    convertJsonToYaml(grid(4, 4, five.slice(0, 4), 'Ring'));
+  });
+
+  it('counts king mesh diagonals and leaves inter-CGRA links out in the UI', () => {
+    const king = grid(3, 3, [link([0, 0], [2, 0])], 'KingMesh').architecture;
+    // Corner (0,0): reserved W and S, N, E, NE, plus the skip link.
+    assert.equal(computeTilePortUsage(king).get('pe-0-0').count, 6);
+    const mesh = grid(3, 3, [link([0, 0], [2, 0])]).architecture;
+    assert.equal(computeTilePortUsage(mesh).get('pe-0-0').count, 5);
+    assert.equal(computeTilePortUsage(mesh).get('pe-1-1').count, 4);
+  });
+
+  it('checks every CGRA with the one topology the Neura yaml carries', () => {
+    const cgra = (x, intraTopology) => ({
+      x, y: 0, perCgraRows: 4, perCgraColumns: 4, intraTopology,
+      PEs: Array.from({ length: 16 }, (_, i) => ({ id: `c${x}-${i % 4}-${Math.floor(i / 4)}`, x: i % 4, y: Math.floor(i / 4) }))
+    });
+    const arch = {
+      architecture: {
+        multiCgraRows: 1, multiCgraColumns: 2,
+        CGRAs: [cgra(0, 'KingMesh'), cgra(1, 'Mesh')],
+        PEConnections: [{
+          source: { peId: 'c1-1-1', direction: 'link' }, destination: { peId: 'c1-3-3', direction: 'link' }, bidirectional: false
+        }]
+      }
+    };
+    // Exported as king_mesh, interior (1,1) has 8 base ports plus the skip link.
+    assert.throws(() => convertJsonToYaml(arch), /CGRA \(1, 0\) Tile \(1, 1\) needs 9 ports/);
+    assert.equal(computeTilePortUsage(arch.architecture).get('c1-1-1').count, 9);
+  });
+
+  it('checks every CGRA with the one size the Neura yaml carries', () => {
+    const cgra = (x, n) => ({
+      x, y: 0, perCgraRows: n, perCgraColumns: n, intraTopology: 'KingMesh',
+      PEs: Array.from({ length: n * n }, (_, i) => ({ id: `c${x}-${i % n}-${Math.floor(i / n)}`, x: i % n, y: Math.floor(i / n) }))
+    });
+    const conn = (b) => ({
+      source: { peId: 'c1-2-2', direction: 'link' }, destination: { peId: `c1-${b}`, direction: 'link' }, bidirectional: false
+    });
+    // Neura builds CGRA (1,0) as 4x4 too (the first CGRA's size), where (2,2)
+    // is interior: eight king mesh ports plus three skip links.
+    const arch = {
+      architecture: {
+        multiCgraRows: 1, multiCgraColumns: 2,
+        CGRAs: [cgra(0, 4), cgra(1, 3)],
+        PEConnections: ['0-0', '0-1', '1-0'].map(conn)
+      }
+    };
+    assert.throws(() => convertJsonToYaml(arch), /CGRA \(1, 0\) Tile \(2, 2\) needs 11 ports/);
+    assert.equal(computeTilePortUsage(arch.architecture).get('c1-2-2').count, 11);
+  });
+
+  it('does not enumerate links for a non-finite CGRA size', () => {
+    const arch = grid(2, 2, []).architecture;
+    arch.CGRAs[0].perCgraRows = 'Infinity';
+    convertJsonToYaml({ architecture: arch });
+    convertJsonToYaml({ architecture: { ...arch, CGRAs: [{ ...arch.CGRAs[0], perCgraRows: Infinity }] } });
+  });
+});
+
+describe('Custom links and the base topology', () => {
+  const arch = (topology) => ({
+    CGRAs: [{
+      id: 'c0', x: 0, y: 0, perCgraRows: 3, perCgraColumns: 3, intraTopology: topology,
+      PEs: [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ id: `pe-${x}-${y}`, x, y })))
+    }],
+    PEConnections: []
+  });
+  const added = (a, from, to) =>
+    addCustomPeLink(a, from, to, false).filter((c) => c.source.peId === from && c.destination.peId === to);
+
+  it('does not add a one-way link the base topology already has both ways', () => {
+    // A one-way record over a base link could not take away the link back.
+    assert.equal(added(arch('Mesh'), 'pe-0-0', 'pe-1-0').length, 0);
+    assert.equal(added(arch('KingMesh'), 'pe-0-0', 'pe-1-1').length, 0);
+  });
+
+  it('still adds diagonals on a mesh and skip links', () => {
+    assert.equal(added(arch('Mesh'), 'pe-0-0', 'pe-1-1').length, 1);
+    assert.equal(added(arch('KingMesh'), 'pe-0-0', 'pe-2-0').length, 1);
+  });
+});
+
+describe('CGRA size bound', () => {
+  it('refuses a CGRA too large to check instead of walking it', () => {
+    const input = {
+      architecture: {
+        CGRAs: [{ x: 0, y: 0, perCgraRows: 1e9, perCgraColumns: 1e9, intraTopology: 'Mesh', PEs: [] }],
+        PEConnections: []
+      }
+    };
+    const t0 = Date.now();
+    assert.throws(() => convertJsonToYaml(input), /at most 4096 tiles/);
+    assert.ok(Date.now() - t0 < 1000);
   });
 });
