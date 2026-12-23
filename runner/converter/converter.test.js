@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { convertJsonToYaml } from './converter.js';
 import { computeTilePortUsage } from '../../src/shared/tilePortUsage.js';
+import { addCustomPeLink } from '../../src/workspace/peConnections.js';
 
 describe('Architecture Converter - Basic Structure', () => {
   it('should convert minimal architecture with single CGRA', () => {
@@ -587,5 +588,28 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     arch.CGRAs[0].perCgraRows = 'Infinity';
     convertJsonToYaml({ architecture: arch });
     convertJsonToYaml({ architecture: { ...arch, CGRAs: [{ ...arch.CGRAs[0], perCgraRows: Infinity }] } });
+  });
+});
+
+describe('Custom links and the base topology', () => {
+  const arch = (topology) => ({
+    CGRAs: [{
+      id: 'c0', x: 0, y: 0, perCgraRows: 3, perCgraColumns: 3, intraTopology: topology,
+      PEs: [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => ({ id: `pe-${x}-${y}`, x, y })))
+    }],
+    PEConnections: []
+  });
+  const added = (a, from, to) =>
+    addCustomPeLink(a, from, to, false).filter((c) => c.source.peId === from && c.destination.peId === to);
+
+  it('does not add a one-way link the base topology already has both ways', () => {
+    // A one-way record over a base link could not take away the link back.
+    assert.equal(added(arch('Mesh'), 'pe-0-0', 'pe-1-0').length, 0);
+    assert.equal(added(arch('KingMesh'), 'pe-0-0', 'pe-1-1').length, 0);
+  });
+
+  it('still adds diagonals on a mesh and skip links', () => {
+    assert.equal(added(arch('Mesh'), 'pe-0-0', 'pe-1-1').length, 1);
+    assert.equal(added(arch('KingMesh'), 'pe-0-0', 'pe-2-0').length, 1);
   });
 });

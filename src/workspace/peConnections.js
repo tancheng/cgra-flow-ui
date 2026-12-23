@@ -1,4 +1,5 @@
 import { getOppositeDirection, PE_DIRECTION_OFFSETS, PE_DIRECTIONS } from './peDirections.js';
+import { normalizeTopology } from '../shared/tilePortRule.js';
 
 const ensureNumber = (value, fallback = 0) => {
   const numeric = Number(value);
@@ -602,10 +603,24 @@ export const listCustomLinksForPe = (peId, connections) =>
   );
 
 /**
+ * True when the CGRA's base topology already links the two PEs both ways
+ * (cardinal neighbors, plus diagonals in a king mesh). A custom link between
+ * them would change nothing, and a one-way one could not take away the base
+ * link going back, so the editor does not offer it.
+ */
+export const isBaseNeighbor = (from, to) => {
+  const dx = Math.abs(Number(to?.pe?.x ?? 0) - Number(from?.pe?.x ?? 0));
+  const dy = Math.abs(Number(to?.pe?.y ?? 0) - Number(from?.pe?.y ?? 0));
+  if (dx + dy === 1) return true;
+  return dx === 1 && dy === 1 &&
+    normalizeTopology(from?.cgra?.intraTopology || 'Mesh') === 'king_mesh';
+};
+
+/**
  * Adds a link from `sourcePeId` to `destinationPeId` (both directions when
  * `bidirectional`). Returns the new connection list; an existing custom link
- * between the two PEs is replaced. Links across CGRAs or to a missing or
- * disabled PE are not added.
+ * between the two PEs is replaced. Links across CGRAs, to a missing or
+ * disabled PE, or to a base-topology neighbor are not added.
  */
 export const addCustomPeLink = (architecture, sourcePeId, destinationPeId, bidirectional) => {
   const sanitized = sanitizePeConnections(architecture?.PEConnections);
@@ -616,7 +631,8 @@ export const addCustomPeLink = (architecture, sourcePeId, destinationPeId, bidir
   const index = buildPeSpatialIndex(architecture);
   const from = index.peById.get(sourcePeId);
   const to = index.peById.get(destinationPeId);
-  if (!from || !to || from.cgra !== to.cgra || from.pe?.disabled || to.pe?.disabled) {
+  if (!from || !to || from.cgra !== to.cgra || from.pe?.disabled || to.pe?.disabled ||
+      isBaseNeighbor(from, to)) {
     return sanitized;
   }
   const source = { peId: sourcePeId, direction: CUSTOM_LINK_DIRECTION };

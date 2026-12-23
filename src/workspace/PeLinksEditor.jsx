@@ -15,6 +15,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import {
   addCustomPeLink,
   buildPeSpatialIndex,
+  isBaseNeighbor,
   listCustomLinksForPe
 } from './peConnections.js';
 import { computeTilePortUsage, finiteDim, MAX_TILE_PORTS } from './tilePorts.js';
@@ -45,7 +46,14 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
   const candidates = useMemo(() => {
     if (!self) return [];
     return [...index.peById.values()]
-      .filter((meta) => meta.cgra === self.cgra && meta.id !== peId && !meta.pe?.disabled)
+      .filter(
+        (meta) =>
+          meta.cgra === self.cgra &&
+          meta.id !== peId &&
+          !meta.pe?.disabled &&
+          // The base topology already links these both ways.
+          !isBaseNeighbor(self, meta)
+      )
       .sort((a, b) => a.localRow - b.localRow || a.localColumn - b.localColumn);
   }, [index, self, peId]);
 
