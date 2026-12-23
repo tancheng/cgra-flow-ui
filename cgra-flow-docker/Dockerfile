@@ -123,7 +123,7 @@ WORKDIR /cgra
 RUN git clone --recursive https://github.com/tancheng/VectorCGRA.git
 
 # ============================================
-# Synthesis tools (oss-cad-suite, sv2v, mflowgen)
+# Synthesis tools (oss-cad-suite)
 # These are required for the Report Area/Power synthesis flow.
 # Installation order: heavy static tools first (better layer caching).
 # ============================================
@@ -134,22 +134,6 @@ RUN wget -q https://github.com/YosysHQ/oss-cad-suite-build/releases/download/202
     tar -C /cgra -xzf oss-cad-suite-linux-x64-20240920.tgz && \
     rm oss-cad-suite-linux-x64-20240920.tgz
 ENV PATH="/cgra/oss-cad-suite/bin:${PATH}"
-
-# Install Haskell Stack — required to compile sv2v from source
-# Uses upstream installer script; stack binary is placed in /usr/local/bin
-RUN curl -sSL https://get.haskellstack.org/ | sh -s -- -d /usr/local/bin
-
-# Clone and build sv2v (SystemVerilog → Verilog converter)
-# Pinned to commit 9bab0448 for reproducibility — same commit used in CI
-RUN git clone https://github.com/zachjs/sv2v.git /cgra/sv2v && \
-    cd /cgra/sv2v && \
-    git checkout 9bab0448e32504cef764692018914f0f2f314911 && \
-    stack setup && \
-    make
-ENV PATH="/cgra/sv2v/bin:${PATH}"
-
-# Clone mflowgen (ASIC flow manager) — installed as a Python package after venv is set up below
-RUN git clone https://github.com/tancheng/mflowgen.git /cgra/mflowgen
 
 # Set up Python virtual environment and install dependencies
 RUN python3.12 -m venv /cgra/venv
@@ -167,12 +151,8 @@ RUN pip install --upgrade pip && \
     pip install py-markdown-table && \
     pip install pyyaml
 
-# Install mflowgen as a Python package using the already-cloned repo
-# Must happen after the venv is activated so the correct pip is used
-RUN pip install -e /cgra/mflowgen
-
 # Smoke-check: fail the Docker build early if any synthesis tool is missing
-RUN yosys --version && sv2v --version && mflowgen --help > /dev/null
+RUN yosys --version
 
 # Set default working directory
 WORKDIR /cgra

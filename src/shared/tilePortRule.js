@@ -173,7 +173,7 @@ export const cgraTilePortErrors = (spec, overrides = []) => {
 const DEFAULT_DIM = 4;
 
 /** A finite positive integer CGRA dimension, else `fallback`. */
-const finiteDim = (value, fallback = DEFAULT_DIM) => {
+export const finiteDim = (value, fallback = DEFAULT_DIM) => {
   const numeric = Number(value);
   return Number.isFinite(numeric) && numeric >= 1 ? Math.floor(numeric) : fallback;
 };
@@ -256,6 +256,8 @@ export const assertTilePorts = (defaults, linkOverrides = [], specs = new Map())
  * PEs). Bidirectional connections give one override per direction. Explicit
  * `arch.link_overrides` take precedence.
  *
+ * A diagonal or skip link that touches a disabled PE is left out.
+ *
  * Base links whose connection record is missing are not turned into removals:
  * agent-written payloads may list only some links, so a missing record does not
  * mean "removed". Remove a base link with a `disabled: true` record instead.
@@ -271,7 +273,9 @@ export const generateLinkOverrides = (arch) => {
     const cgraY = cgra.y ?? 0;
     (cgra.PEs || []).forEach((pe) => {
       if (pe?.id) {
-        peLookup.set(pe.id, { cgraX, cgraY, tileX: pe.x ?? 0, tileY: pe.y ?? 0 });
+        peLookup.set(pe.id, {
+          cgraX, cgraY, tileX: pe.x ?? 0, tileY: pe.y ?? 0, disabled: pe.disabled === true
+        });
       }
     });
   });
@@ -292,6 +296,9 @@ export const generateLinkOverrides = (arch) => {
     const sameCgra = src.cgraX === dst.cgraX && src.cgraY === dst.cgraY;
     const cardinalNeighbor = Math.abs(dst.tileX - src.tileX) + Math.abs(dst.tileY - src.tileY) === 1;
     if (!isDisabled && !(sameCgra && !cardinalNeighbor)) return;
+    // Neither Neura nor VectorCGRA builds a diagonal or skip link to a
+    // disabled tile, so it is left out and takes no port.
+    if (!isDisabled && (src.disabled || dst.disabled)) return;
 
     const pairs = conn?.bidirectional === true ? [[src, dst], [dst, src]] : [[src, dst]];
     pairs.forEach(([a, b]) => {

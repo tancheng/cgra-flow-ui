@@ -71,7 +71,7 @@ export async function submitRunTestsJob(projectId) {
 /**
  * Submit a synthesis job for the given project.
  * The runner picks up the latest successful verilog-generation job for the
- * project, runs sv2v + mflowgen + Yosys inside Docker, and writes tile area
+ * project, runs ORFS `make synth` (Yosys slang) inside Docker, and writes tile area
  * results back to this job's info column.
  *
  * @param {string} projectId - The project ID
@@ -107,7 +107,7 @@ export async function submitSynthesisJob(projectId, platform = null, sramTechNm 
 /**
  * Submit a layout job for the given project.
  * The runner picks up the latest successful verilog-generation job for the
- * project, runs sv2v + OpenROAD PnR inside Docker, uploads the result image
+ * project, runs ORFS OpenROAD PnR (Yosys slang) inside Docker, uploads the result image
  * to Supabase Storage, and writes imageUrl to this job's info column.
  *
  * @param {string} projectId - The project ID
@@ -255,6 +255,49 @@ export async function fetchLatestJob(projectId, type) {
     return null;
   }
   return data || null;
+}
+
+/**
+ * Resolve when a job succeeds; reject when it fails or is cancelled.
+ * Listens for realtime updates and also polls, so a job that finishes before the
+ * subscription is established is still observed.
+ *
+ * @param {string} jobId - The job ID to wait for
+ * @param {object} [options]
+ * @param {number} [options.pollMs=5000] - Poll interval in milliseconds
+ * @returns {Promise<object>} The job's final info
+ */
+export function waitForJob(jobId, { pollMs = 5000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let unsubscribe = () => {};
+    let timer = null;
+    const settle = (status, info, error) => {
+      if (settled) return;
+      if (status === 'success') {
+        settled = true;
+        clearInterval(timer);
+        unsubscribe();
+        resolve(info ?? {});
+      } else if (status === 'failed' || status === 'cancelled') {
+        settled = true;
+        clearInterval(timer);
+        unsubscribe();
+        reject(new Error(error || `Job ${status}`));
+      }
+    };
+    const poll = async () => {
+      const { data } = await supabase
+        .from('jobs')
+        .select('status, info, error_message')
+        .eq('id', jobId)
+        .maybeSingle();
+      if (data) settle(data.status, data.info, data.error_message);
+    };
+    unsubscribe = subscribeToJob(jobId, ({ status, result, error }) => settle(status, result, error));
+    timer = setInterval(() => { poll().catch(() => {}); }, pollMs);
+    poll().catch(() => {});
+  });
 }
 
 /**

@@ -7,13 +7,13 @@
  *   3. Write a synthesis shell script to the temp directory.
  *   4. Run Docker (mounting the temp directory) and stream stdout to capture
  *      "PROGRESS:<n>:<label>" markers for real-time Supabase progress updates.
- *   5. Parse 3-open-yosys-synthesis/stats.txt for tile area.
+ *   5. Parse the ORFS synth_stat.txt report for tile area.
  *   6. Return the final result object.
  *
  * The synthesis shell script runs inside the Docker image and requires:
- *   - sv2v  (installed in Dockerfile via zachjs/sv2v)
- *   - mflowgen  (installed in Dockerfile via pip install -e /cgra/mflowgen)
  *   - yosys  (installed in Dockerfile via oss-cad-suite)
+ *   - OpenROAD-flow-scripts at /opt/orfs-flow (same layer layoutExecutor uses);
+ *     synthesis runs ORFS `make synth`, matching CGRA-Flow's portal_backend.
  *
  * Environment variables:
  *   DOCKER_IMAGE                 - Docker image (default: cgra/cgra-flow:web-ui)
@@ -27,6 +27,7 @@ import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
+import { resolveOrfsPlatform } from './orfsPlatform.js';
 
 config();
 
@@ -73,7 +74,7 @@ async function patchJobInfo(jobId, info) {
  *
  * @param {string}  jobId
  * @param {number}  progress  0–100
- * @param {string}  stage     Human-readable label (e.g. 'sv2v', 'complete')
+ * @param {string}  stage     Human-readable label (e.g. 'prepare_sv', 'complete')
  * @param {number}  timeCost  Elapsed seconds
  */
 async function updateProgress(jobId, progress, stage, timeCost) {
@@ -183,58 +184,54 @@ export async function executeSynthesisJob(job) {
       throw new Error(`Failed to query verilog-generation jobs: ${queryError.message}`);
     }
 
-    // When no successful verilog-generation job exists, fall back to the
-    // pre-built design baked into the Docker image (/cgra/default_design.v).
-    // This lets synthesis be tested independently without running SVerilog generation.
-    const useDefaultDesign = !verilogJob;
-    if (useDefaultDesign) {
-      console.log(
-        '  ℹ️  No verilog-generation job found — using bundled /cgra/default_design.v'
+    // Synthesis/layout always run on the SVerilog of the project's own architecture; the UI
+    // generates it first when it is missing. There is no bundled fallback design: it would
+    // not match the architecture the user is looking at.
+    if (!verilogJob) {
+      throw new Error(
+        "No generated SVerilog found for this project. Run 'Generate SVerilog' first."
       );
-    } else {
-      console.log(`  ✓ Found verilog-generation job ${verilogJob.id}`);
+    }
+    console.log(`  ✓ Found verilog-generation job ${verilogJob.id}`);
+
+    // ── Step 2: Select the CgraTemplateRTL verilog file ─────────────────
+    const verilogFiles = verilogJob.info?.verilog_files ?? [];
+    // Priority: CgraTemplateRTL__*pickled*.v  >  CgraTemplateRTL*.v  > first file
+    const targetFile =
+      verilogFiles.find((f) => /CgraTemplateRTL.*pickled/i.test(f.file)) ||
+      verilogFiles.find((f) => /CgraTemplateRTL/i.test(f.file)) ||
+      verilogFiles[0];
+
+    if (!targetFile) {
+      throw new Error('No verilog files found in the latest verilog-generation job.');
+    }
+    console.log(`  Using verilog source: ${targetFile.file}`);
+
+    // ── Step 3: Download verilog file from Supabase Storage ─────────────
+    await updateProgress(job.id, 0, 'downloading', elapsed());
+
+    const { data: fileBlob, error: downloadError } = await supabase.storage
+      .from(targetFile.bucket || GRAPH_BUCKET)
+      .download(targetFile.path);
+
+    if (downloadError) {
+      throw new Error(`Failed to download verilog file: ${downloadError.message}`);
     }
 
-    // ── Steps 2-3: Download design.v (skipped when using image default) ───
-    if (!useDefaultDesign) {
-      // ── Step 2: Select the CgraTemplateRTL verilog file ─────────────────
-      const verilogFiles = verilogJob.info?.verilog_files ?? [];
-      // Priority: CgraTemplateRTL__*pickled*.v  >  CgraTemplateRTL*.v  > first file
-      const targetFile =
-        verilogFiles.find((f) => /CgraTemplateRTL.*pickled/i.test(f.file)) ||
-        verilogFiles.find((f) => /CgraTemplateRTL/i.test(f.file)) ||
-        verilogFiles[0];
-
-      if (!targetFile) {
-        throw new Error('No verilog files found in the latest verilog-generation job.');
-      }
-      console.log(`  Using verilog source: ${targetFile.file}`);
-
-      // ── Step 3: Download verilog file from Supabase Storage ─────────────
-      await updateProgress(job.id, 0, 'downloading', elapsed());
-
-      const { data: fileBlob, error: downloadError } = await supabase.storage
-        .from(targetFile.bucket || GRAPH_BUCKET)
-        .download(targetFile.path);
-
-      if (downloadError) {
-        throw new Error(`Failed to download verilog file: ${downloadError.message}`);
-      }
-
-      const fileBuffer = Buffer.from(await fileBlob.arrayBuffer());
-      const designVPath = path.join(synthDir, 'design.v');
-      await fs.writeFile(designVPath, fileBuffer);
-      console.log(`  ✓ Downloaded design.v (${fileBuffer.length} bytes)`);
-    }
+    const fileBuffer = Buffer.from(await fileBlob.arrayBuffer());
+    const designVPath = path.join(synthDir, 'design.v');
+    await fs.writeFile(designVPath, fileBuffer);
+    console.log(`  ✓ Downloaded design.v (${fileBuffer.length} bytes)`);
 
     // ── Step 4: Write the synthesis shell script ─────────────────────────
     const synthScriptPath = path.join(synthDir, 'synthesis.sh');
 
     // Paths inside the Docker container
-    const MFLOWGEN_ROOT = '/cgra/mflowgen';
-    const MFLOWGEN_DESIGN = `${MFLOWGEN_ROOT}/designs/cgra`;
-    const MFLOWGEN_DESIGN_INPUT = `${MFLOWGEN_DESIGN}/rtl/outputs`;
-    const MFLOWGEN_BUILD = `${MFLOWGEN_ROOT}/build`;
+    const ORFS_FLOW = '/opt/orfs-flow';
+    const platform = resolveOrfsPlatform(job.info?.platform);
+    console.log(`  Using ORFS platform: ${platform}`);
+    const ORFS_DESIGN_CONFIG = `${ORFS_FLOW}/designs/${platform}/CgraTemplateRTL/config.mk`;
+    const ORFS_SYNTH_STATS = `${ORFS_FLOW}/reports/${platform}/CgraTemplateRTL/base/synth_stat.txt`;
     const CACTI_DIR = '/cgra/cacti';
 
     // SPM estimation parameters — caller can pass via job.info; defaults suit 2×2 CGRA
@@ -242,17 +239,10 @@ export async function executeSynthesisJob(job) {
     const spmReadPorts   = job.info?.spmReadPorts    ?? 2;
     const spmWritePorts  = job.info?.spmWritePorts   ?? 1;
 
-    // When using the bundled default_design.v it is already plain Verilog
-    // (sv2v was run during image preparation), so we just copy it.
-    const sv2vLines = useDefaultDesign
-      ? [
-          '# Bundled default_design.v is already plain Verilog — skip sv2v',
-          'cp /cgra/default_design.v /synth/design_sv2v.v',
-        ]
-      : [
-          '# Stage 1: sv2v — convert SystemVerilog to plain Verilog',
-          'sv2v /synth/design.v > /synth/design_sv2v.v',
-        ];
+    // Generated SystemVerilog is read directly by Yosys' slang frontend
+    // (SYNTH_HDL_FRONTEND=slang), like CGRA-Flow's portal_backend: no sv2v step.
+    // Running sv2v first also degrades QoR (array muxes become dynamic part-selects).
+    const synthInputOverrides = 'VERILOG_FILES=/synth/design.v SYNTH_HDL_FRONTEND=slang';
 
     const synthScript = [
       '#!/bin/bash',
@@ -279,25 +269,16 @@ export async function executeSynthesisJob(job) {
       'python3 /synth/parse_cacti.py',
       'echo "PROGRESS:15:cacti-done"',
       '',
-      ...sv2vLines,
-      'echo "PROGRESS:20:sv2v"',
+      'echo "PROGRESS:20:prepare_sv"',
       '',
-      '# Stage 2: mflowgen — prepare design input and set up ASIC flow',
-      `mkdir -p ${MFLOWGEN_DESIGN_INPUT}`,
-      `cp /synth/design_sv2v.v ${MFLOWGEN_DESIGN_INPUT}/design.v`,
-      `mkdir -p ${MFLOWGEN_BUILD}`,
-      `cd ${MFLOWGEN_BUILD}`,
-      'rm -rf ./* 2>/dev/null || true',
-      `mflowgen run --design ${MFLOWGEN_DESIGN}`,
-      'make 2',
+      '# Stage 2: Yosys synthesis via OpenROAD-flow-scripts `make synth`',
+      `cd ${ORFS_FLOW}`,
       'echo "PROGRESS:50:synthesis-init"',
-      '',
-      '# Stage 3: Yosys synthesis',
-      'make 3',
+      `make DESIGN_CONFIG=${ORFS_DESIGN_CONFIG} ${synthInputOverrides} synth`,
       'echo "PROGRESS:80:synthesis-run"',
       '',
       '# Copy stats output to the mounted volume for the host to parse',
-      `cp ${MFLOWGEN_BUILD}/3-open-yosys-synthesis/stats.txt /synth/stats.txt`,
+      `cp ${ORFS_SYNTH_STATS} /synth/stats.txt`,
       'echo "PROGRESS:90:stats-copied"',
     ].join('\n');
 
@@ -335,8 +316,14 @@ export async function executeSynthesisJob(job) {
       const statsPath = path.join(synthDir, 'stats.txt');
       const statsContent = await fs.readFile(statsPath, 'utf8');
 
-      for (const line of statsContent.split('\n')) {
-        if (line.includes('Chip area for module ')) {
+      // ORFS hierarchical synthesis lists every submodule's area before the
+      // design total, so prefer the "Chip area for top module" line; fall back to
+      // the first "Chip area for module" line for flat synthesis.
+      const statsLines = statsContent.split('\n');
+      const topLine = statsLines.find((l) => l.includes('Chip area for top module '));
+      const areaLines = topLine ? [topLine] : statsLines;
+      for (const line of areaLines) {
+        if (line.includes('Chip area for top module ') || line.includes('Chip area for module ')) {
           const parts = line.split(': ');
           if (parts.length >= 2) {
             const rawMicron2 = parseFloat(parts[1].trim());

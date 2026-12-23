@@ -5,7 +5,7 @@ test.describe('PE Connections', () => {
 
     const peConnections = page.locator('svg .layer-pe-connections path.pe-connection');
     const initialConnectionCount = await peConnections.count();
-    expect(initialConnectionCount).toBe(48);
+    expect(initialConnectionCount).toBe(8);
 
     const rowsInput = page.getByTestId('property-multiCgraRows');
     await rowsInput.clear();
@@ -16,10 +16,11 @@ test.describe('PE Connections', () => {
     await expect(cgraNodes).toHaveCount(5);
 
     const peNodes = page.locator('svg .layer-pe-nodes g.pe-node');
-    await expect(peNodes).toHaveCount(80);
+    await expect(peNodes).toHaveCount(20);
 
     const updatedConnectionCount = await peConnections.count();
-    // 136 architectural links render as 272 SVG lines because each bidirectional edge is drawn twice.
-    expect(updatedConnectionCount).toBe(272);
+    // 5 x 4 intra-CGRA links + 4 boundaries x 2 inter-CGRA links = 28 architectural links,
+    // rendered as 56 SVG lines because each bidirectional edge is drawn twice.
+    expect(updatedConnectionCount).toBe(56);
   });
 });

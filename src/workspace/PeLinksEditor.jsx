@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import PropTypes from 'prop-types';
 import {
   Box,
   Button,
@@ -16,7 +17,7 @@ import {
   buildPeSpatialIndex,
   listCustomLinksForPe
 } from './peConnections.js';
-import { computeTilePortUsage, MAX_TILE_PORTS } from './tilePorts.js';
+import { computeTilePortUsage, finiteDim, MAX_TILE_PORTS } from './tilePorts.js';
 
 const peLabel = (meta) => (meta ? `(${meta.localColumn}, ${meta.localRow})` : '?');
 
@@ -53,6 +54,23 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
   // Port usage of both ends if the pending link were added.
   const pendingError = useMemo(() => {
     if (!destinationPeId || !destinationValid) return null;
+    // The Neura yaml builds every CGRA with the first CGRA's size, so an end
+    // outside it cannot be exported (and has no port usage entry).
+    const first = architecture?.CGRAs?.[0] ?? {};
+    const rows = finiteDim(first.perCgraRows);
+    const columns = finiteDim(first.perCgraColumns);
+    const outside = [peId, destinationPeId]
+      .map((id) => index.peById.get(id))
+      .filter((meta) => meta && ((meta.pe?.x ?? 0) >= columns || (meta.pe?.y ?? 0) >= rows));
+    if (outside.length > 0) {
+      return outside
+        .map(
+          (meta) =>
+            `Tile ${peLabel(meta)} is outside the ${columns}x${rows} size of the first CGRA, ` +
+            'which every CGRA is mapped with.'
+        )
+        .join(' ');
+    }
     const next = addCustomPeLink(architecture, peId, destinationPeId, bidirectional);
     const nextUsage = computeTilePortUsage(architecture, next);
     const over = [peId, destinationPeId]
@@ -158,5 +176,15 @@ function PeLinksEditor({ architecture, peId, onChange, disabled = false }) {
     </Box>
   );
 }
+
+PeLinksEditor.propTypes = {
+  architecture: PropTypes.shape({
+    CGRAs: PropTypes.arrayOf(PropTypes.object),
+    PEConnections: PropTypes.arrayOf(PropTypes.object)
+  }),
+  peId: PropTypes.string.isRequired,
+  onChange: PropTypes.func.isRequired,
+  disabled: PropTypes.bool
+};
 
 export default PeLinksEditor;

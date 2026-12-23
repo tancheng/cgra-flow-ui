@@ -1,10 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { convertJsonToYaml } from './converter.js';
-import {
-  convertArchitectureToVectorCGRAYaml,
-  convertArchitectureToVectorCGRAYamlObject
-} from './vectorCgraConverter.js';
 import { computeTilePortUsage } from '../../src/shared/tilePortUsage.js';
 
 describe('Architecture Converter - Basic Structure', () => {
@@ -485,9 +481,8 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
 
   it('takes the port limit from the architecture', () => {
     const two = [link([0, 0], [2, 0]), link([0, 0], [0, 2])];
-    // Both yamls carry the limit, 8 by default.
+    // The Neura yaml carries the limit, 8 by default.
     assert.equal(convertJsonToYaml(grid(4, 4, two)).per_cgra_defaults.max_ports_per_tile, 8);
-    assert.equal(convertArchitectureToVectorCGRAYamlObject(grid(4, 4, two)).cgra_defaults.max_ports_per_tile, 8);
 
     // maxPortsPerTile: 6 lets the mesh corner take two skip links, not three.
     const limited = (links) => {
@@ -496,10 +491,8 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
       return arch;
     };
     assert.equal(convertJsonToYaml(limited(two)).per_cgra_defaults.max_ports_per_tile, 6);
-    assert.equal(convertArchitectureToVectorCGRAYamlObject(limited(two)).cgra_defaults.max_ports_per_tile, 6);
     const three = [...two, link([0, 0], [2, 2])];
     assert.throws(() => convertJsonToYaml(limited(three)), /Tile \(0, 0\) needs 7 ports, but a tile has 6/);
-    assert.throws(() => convertArchitectureToVectorCGRAYaml(limited(three)), /Tile \(0, 0\) needs 7 ports, but a tile has 6/);
     const usage = computeTilePortUsage(limited(three).architecture).get('pe-0-0');
     assert.equal(usage.limit, 6);
     assert.equal(usage.overLimit, true);
@@ -512,35 +505,32 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     }
   });
 
+  it('exports the CGRA size the port check used', () => {
+    const sized = (rows, columns) => {
+      const arch = grid(2, 2, []);
+      Object.assign(arch.architecture.CGRAs[0], { perCgraRows: rows, perCgraColumns: columns });
+      return convertJsonToYaml(arch).per_cgra_defaults;
+    };
+    assert.deepEqual([sized(2.5, 3).rows, sized(2.5, 3).columns], [2, 3]);
+    assert.deepEqual([sized(0, 'x').rows, sized(0, 'x').columns], [4, 4]);
+  });
+
+  it('leaves out a skip link to a disabled PE', () => {
+    // Draw (0,0) -> (2,0), then disable (2,0): Neura and VectorCGRA build no
+    // link to a disabled tile, so the yaml does not carry it.
+    const arch = grid(3, 3, [link([0, 0], [2, 0])]);
+    arch.architecture.CGRAs[0].PEs.find((pe) => pe.id === 'pe-2-0').disabled = true;
+    assert.deepEqual(convertJsonToYaml(arch).link_overrides.filter((ov) => ov.existence), []);
+    assert.equal(computeTilePortUsage(arch.architecture).get('pe-0-0').count, 4);
+  });
+
   it('counts a ring as a mesh, the hardware VectorCGRA builds for it', () => {
     // Interior tile (1,1) of a 4x4 has four mesh ports; five skip links make 9.
     const five = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map((d) => link([1, 1], d, false));
     for (const topology of ['Ring', 'Mesh']) {
       assert.throws(() => convertJsonToYaml(grid(4, 4, five, topology)), /Tile \(1, 1\) needs 9 ports/);
-      assert.throws(() => convertArchitectureToVectorCGRAYaml(grid(4, 4, five, topology)), /Tile \(1, 1\) needs 9 ports/);
     }
     convertJsonToYaml(grid(4, 4, five.slice(0, 4), 'Ring'));
-  });
-
-  it('checks each CGRA with its own size', () => {
-    const pes = (cx, n) => Array.from({ length: n * n }, (_, i) => ({
-      id: `c${cx}-${i % n}-${Math.floor(i / n)}`, x: i % n, y: Math.floor(i / n)
-    }));
-    const conn = (a, b) => ({
-      source: { peId: a, direction: 'link' }, destination: { peId: b, direction: 'link' }, bidirectional: true
-    });
-    // CGRA (1,0) is 4x4; its interior tile (2,2) links to five far tiles.
-    const arch = {
-      architecture: {
-        multiCgraRows: 1, multiCgraColumns: 2,
-        CGRAs: [
-          { x: 0, y: 0, perCgraRows: 2, perCgraColumns: 2, PEs: pes(0, 2) },
-          { x: 1, y: 0, perCgraRows: 4, perCgraColumns: 4, PEs: pes(1, 4) }
-        ],
-        PEConnections: ['0-0', '0-1', '0-2', '0-3', '1-0'].map((t) => conn('c1-2-2', `c1-${t}`))
-      }
-    };
-    assert.throws(() => convertArchitectureToVectorCGRAYaml(arch), /CGRA \(1, 0\) Tile \(2, 2\) needs 9 ports/);
   });
 
   it('counts king mesh diagonals and leaves inter-CGRA links out in the UI', () => {
@@ -590,35 +580,12 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     };
     assert.throws(() => convertJsonToYaml(arch), /CGRA \(1, 0\) Tile \(2, 2\) needs 11 ports/);
     assert.equal(computeTilePortUsage(arch.architecture).get('c1-2-2').count, 11);
-    // VectorCGRA builds each CGRA with its own size: (2,2) is a 3x3 corner there.
-    convertArchitectureToVectorCGRAYaml(arch);
-  });
-
-  it('skips the own port check of tiles disabled through raw tile_overrides', () => {
-    const arch = grid(4, 4, []).architecture;
-    arch.tile_overrides = [{ cgra_x: 0, cgra_y: 0, tile_x: 1, tile_y: 1, existence: false }];
-    arch.link_overrides = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map(([x, y]) => ({
-      src_cgra_x: 0, src_cgra_y: 0, dst_cgra_x: 0, dst_cgra_y: 0,
-      src_tile_x: 1, src_tile_y: 1, dst_tile_x: x, dst_tile_y: y, existence: true
-    }));
-    convertArchitectureToVectorCGRAYaml({ architecture: arch });
-    delete arch.tile_overrides;
-    assert.throws(() => convertArchitectureToVectorCGRAYaml({ architecture: arch }), /Tile \(1, 1\) needs 9 ports/);
   });
 
   it('does not enumerate links for a non-finite CGRA size', () => {
     const arch = grid(2, 2, []).architecture;
     arch.CGRAs[0].perCgraRows = 'Infinity';
-    convertArchitectureToVectorCGRAYaml({ architecture: arch });
+    convertJsonToYaml({ architecture: arch });
     convertJsonToYaml({ architecture: { ...arch, CGRAs: [{ ...arch.CGRAs[0], perCgraRows: Infinity }] } });
-  });
-
-  it('passes the UI data bitwidth to VectorCGRA', async () => {
-    const { default: yaml } = await import('js-yaml');
-    const bits = (arch) => yaml.load(convertArchitectureToVectorCGRAYaml(arch))
-      .multi_cgra_defaults.memory['data bitwidth'];
-    const base = grid(2, 2, []).architecture;
-    assert.equal(bits({ architecture: { ...base, dataBitwidth: 32 } }), 32);
-    assert.equal(bits({ architecture: base }), 16);
   });
 });

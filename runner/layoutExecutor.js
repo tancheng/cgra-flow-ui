@@ -4,7 +4,7 @@
  * Flow:
  *   1. Find the latest successful verilog-generation job for the project.
  *   2. Download design.v from Supabase Storage to a temp directory
- *      (or fall back to /cgra/default_design.v bundled in the image).
+ *      (fails if the project has no generated SVerilog yet).
  *   3. Write a layout shell script to the temp directory.
  *   4. Run Docker (mounting the temp directory at /layout) and stream stdout
  *      to capture "PROGRESS:<n>:<label>" markers for real-time progress updates.
@@ -12,8 +12,6 @@
  *   6. Upload layout.png to Supabase Storage and write the signed URL to job.info.
  *
  * The layout shell script runs inside the Docker image and requires:
- *   - sv2v      (installed via zachjs/sv2v)
- *   - mflowgen  (installed via pip install -e /cgra/mflowgen)
  *   - openroad  (installed from openroad/orfs image layer)
  *
  * Environment variables:
@@ -28,6 +26,7 @@ import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
+import { resolveOrfsPlatform } from './orfsPlatform.js';
 
 config();
 
@@ -73,7 +72,7 @@ async function patchJobInfo(jobId, info) {
  *
  * @param {string}  jobId
  * @param {number}  progress  0–100
- * @param {string}  stage     Human-readable label (e.g. 'sv2v', 'complete')
+ * @param {string}  stage     Human-readable label (e.g. 'prepare_openroad', 'complete')
  * @param {number}  timeCost  Elapsed seconds
  */
 async function updateProgress(jobId, progress, stage, timeCost) {
@@ -187,48 +186,44 @@ export async function executeLayoutJob(job) {
       throw new Error(`Failed to query verilog-generation jobs: ${queryError.message}`);
     }
 
-    // When no successful verilog-generation job exists, fall back to the
-    // pre-built design baked into the Docker image (/cgra/default_design.v).
-    const useDefaultDesign = !verilogJob;
-    if (useDefaultDesign) {
-      console.log(
-        '  ℹ️  No verilog-generation job found — using bundled /cgra/default_design.v'
+    // Synthesis/layout always run on the SVerilog of the project's own architecture; the UI
+    // generates it first when it is missing. There is no bundled fallback design: it would
+    // not match the architecture the user is looking at.
+    if (!verilogJob) {
+      throw new Error(
+        "No generated SVerilog found for this project. Run 'Generate SVerilog' first."
       );
-    } else {
-      console.log(`  ✓ Found verilog-generation job ${verilogJob.id}`);
+    }
+    console.log(`  ✓ Found verilog-generation job ${verilogJob.id}`);
+
+    // ── Step 2: Select the CgraTemplateRTL verilog file ─────────────────
+    const verilogFiles = verilogJob.info?.verilog_files ?? [];
+    // Priority: CgraTemplateRTL__*pickled*.v  >  CgraTemplateRTL*.v  > first file
+    const targetFile =
+      verilogFiles.find((f) => /CgraTemplateRTL.*pickled/i.test(f.file)) ||
+      verilogFiles.find((f) => /CgraTemplateRTL/i.test(f.file)) ||
+      verilogFiles[0];
+
+    if (!targetFile) {
+      throw new Error('No verilog files found in the latest verilog-generation job.');
+    }
+    console.log(`  Using verilog source: ${targetFile.file}`);
+
+    // ── Step 3: Download verilog file from Supabase Storage ─────────────
+    await updateProgress(job.id, 0, 'downloading', elapsed());
+
+    const { data: fileBlob, error: downloadError } = await supabase.storage
+      .from(targetFile.bucket || GRAPH_BUCKET)
+      .download(targetFile.path);
+
+    if (downloadError) {
+      throw new Error(`Failed to download verilog file: ${downloadError.message}`);
     }
 
-    // ── Steps 2-3: Download design.v (skipped when using image default) ───
-    if (!useDefaultDesign) {
-      // ── Step 2: Select the CgraTemplateRTL verilog file ─────────────────
-      const verilogFiles = verilogJob.info?.verilog_files ?? [];
-      // Priority: CgraTemplateRTL__*pickled*.v  >  CgraTemplateRTL*.v  > first file
-      const targetFile =
-        verilogFiles.find((f) => /CgraTemplateRTL.*pickled/i.test(f.file)) ||
-        verilogFiles.find((f) => /CgraTemplateRTL/i.test(f.file)) ||
-        verilogFiles[0];
-
-      if (!targetFile) {
-        throw new Error('No verilog files found in the latest verilog-generation job.');
-      }
-      console.log(`  Using verilog source: ${targetFile.file}`);
-
-      // ── Step 3: Download verilog file from Supabase Storage ─────────────
-      await updateProgress(job.id, 0, 'downloading', elapsed());
-
-      const { data: fileBlob, error: downloadError } = await supabase.storage
-        .from(targetFile.bucket || GRAPH_BUCKET)
-        .download(targetFile.path);
-
-      if (downloadError) {
-        throw new Error(`Failed to download verilog file: ${downloadError.message}`);
-      }
-
-      const fileBuffer = Buffer.from(await fileBlob.arrayBuffer());
-      const designVPath = path.join(layoutDir, 'design.v');
-      await fs.writeFile(designVPath, fileBuffer);
-      console.log(`  ✓ Downloaded design.v (${fileBuffer.length} bytes)`);
-    }
+    const fileBuffer = Buffer.from(await fileBlob.arrayBuffer());
+    const designVPath = path.join(layoutDir, 'design.v');
+    await fs.writeFile(designVPath, fileBuffer);
+    console.log(`  ✓ Downloaded design.v (${fileBuffer.length} bytes)`);
 
     // ── Step 3.5: Write user-provided config files if any ────────────────
     const sdcContent = job.info?.sdcContent ?? null;
@@ -247,28 +242,25 @@ export async function executeLayoutJob(job) {
 
     // Paths inside the Docker container
     const ORFS_FLOW  = '/opt/orfs-flow';
+    const platform = resolveOrfsPlatform(job.info?.platform);
+    console.log(`  Using ORFS platform: ${platform}`);
     const DESIGN_CONFIG = mkContent
       ? '/layout/config.mk'
-      : `${ORFS_FLOW}/designs/asap7/CgraTemplateRTL/config.mk`;
-    const RESULTS_DIR   = `${ORFS_FLOW}/results/asap7/CgraTemplateRTL`;
+      : `${ORFS_FLOW}/designs/${platform}/CgraTemplateRTL/config.mk`;
+    // A user-supplied config.mk sets its own PLATFORM, so search every platform's results.
+    const RESULTS_DIR   = mkContent
+      ? `${ORFS_FLOW}/results`
+      : `${ORFS_FLOW}/results/${platform}/CgraTemplateRTL`;
     // Build make overrides; command-line vars take precedence over Makefile vars
     const makeOverrides = [
       `DESIGN_CONFIG=${DESIGN_CONFIG}`,
       sdcContent ? 'SDC_FILE=/layout/constraint.sdc' : '',
-      'VERILOG_FILES=/layout/design_sv2v.v',
+      'VERILOG_FILES=/layout/design.v SYNTH_HDL_FRONTEND=slang',
     ].filter(Boolean).join(' ');
 
-    // When using the bundled default_design.v it is already plain Verilog
-    // (sv2v was run during image preparation), so we just copy it.
-    const sv2vLines = useDefaultDesign
-      ? [
-          '# Bundled default_design.v is already plain Verilog — skip sv2v',
-          'cp /cgra/default_design.v /layout/design_sv2v.v',
-        ]
-      : [
-          '# Stage 1: sv2v — convert SystemVerilog to plain Verilog',
-          'sv2v /layout/design.v > /layout/design_sv2v.v',
-        ];
+    // Generated SystemVerilog is read directly by Yosys' slang frontend
+    // (SYNTH_HDL_FRONTEND=slang), like CGRA-Flow's portal_backend: no sv2v step.
+    // Running sv2v first also degrades QoR (array muxes become dynamic part-selects).
 
     const layoutScript = [
       '#!/bin/bash',
@@ -276,8 +268,7 @@ export async function executeLayoutJob(job) {
       '',
       'echo "PROGRESS:10:starting"',
       '',
-      ...sv2vLines,
-      'echo "PROGRESS:20:sv2v"',
+      'echo "PROGRESS:20:prepare_openroad"',
       '',
       '# Stage 2: Run the full ORFS PnR flow (synth → place → route → finish).',
       '# Tool paths are resolved via symlinks baked into the image at the ORFS defaults.',
@@ -302,7 +293,7 @@ export async function executeLayoutJob(job) {
       'echo "PROGRESS:80:routing-complete"',
       '',
       '# Stage 3: Export layout image via OpenROAD save_image',
-      '# The final ODB is under results/asap7/CgraTemplateRTL/6_*.odb',
+      '# The final ODB is under results/<platform>/CgraTemplateRTL/<variant>/6_*.odb',
       `ODB=$(find ${RESULTS_DIR} -name '6_*.odb' 2>/dev/null | sort | tail -1)`,
       'if [ -n "$ODB" ]; then',
       '  # Write the TCL script using printf to avoid heredoc quoting issues',
@@ -365,7 +356,7 @@ export async function executeLayoutJob(job) {
       throw new Error(
         'Layout PnR completed but no layout.png was found. ' +
         'The OpenROAD image export may require OSMesa support in the Docker image, ' +
-        'or the mflowgen flow did not produce a PNG report. ' +
+        'or the ORFS flow did not produce a PNG report. ' +
         'Check the Docker logs for details.'
       );
     }

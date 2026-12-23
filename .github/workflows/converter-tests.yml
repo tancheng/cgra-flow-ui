@@ -6,12 +6,14 @@ on:
       - main
     paths:
       - "runner/converter/**"
+      - "runner/toolDiagnostics*.js"
       - "runner/package.json"
       - "runner/package-lock.json"
       - ".github/workflows/converter-tests.yml"
   pull_request:
     paths:
       - "runner/converter/**"
+      - "runner/toolDiagnostics*.js"
       - "runner/package.json"
       - "runner/package-lock.json"
       - ".github/workflows/converter-tests.yml"

@@ -1,53 +1,49 @@
 # Multi-stage slim CGRA Flow Mapping Runner (~500MB)
-# Extracts stripped mlir-neura-opt and precompiled benchmark MLIR/DOT artifacts
-# from cgra/cgra-flow:web-ui so the runtime image runs on Render Free Tier (512MB RAM).
+# Extracts stripped mlir-neura-opt, precompiled benchmark MLIR/DOT artifacts,
+# VectorCGRA, and CGRA-Flow's SVerilog generator from CGRA-Flow's local web UI
+# image, so the runtime image runs on Render Free Tier (512MB RAM).
+#
+# The local web UI image is rebuilt from CGRA-Flow master (its Neura `dataflow`
+# pin, VectorCGRA, and `common/`), so the online runner maps and generates RTL
+# with the same tools as the local deployment instead of a separate copy.
+
+ARG CGRA_FLOW_IMAGE=ghcr.io/tancheng/cgra-flow:local-web-ui
 
 # ============================================
-# Stage 1: Extract mlir-neura-opt & precompile 4 benchmarks
+# Stage 1: Extract tools & precompile the benchmarks
 # ============================================
-FROM cgra/cgra-flow:web-ui AS extractor
-
-# Neura (dataflow) and VectorCGRA revisions used by the runner. The base
-# image ships older checkouts; these pins pick up e.g. skip-link support
-# (`X<dx>Y<dy>` ports, the 8-port-per-tile check).
-ARG DATAFLOW_REF=33d6034f206432cc9e503b99c057cce6a394a8d2
-ARG VECTORCGRA_REF=ff2e7d0a28e2f568700fce656b4e9063ed59dad3
+FROM ${CGRA_FLOW_IMAGE} AS extractor
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+ENV CGRA_FLOW=/WORK_REPO/CGRA-Flow
+ENV PATH="/WORK_REPO/llvm-project/bin:${PATH}"
+
 RUN set -euo pipefail; \
-    cd /cgra/dataflow; \
-    git fetch origin; \
-    git fetch origin "${DATAFLOW_REF}" || true; \
-    git checkout -f "${DATAFLOW_REF}"; \
-    git submodule update --init --recursive; \
-    sed -i '/include(MLIRDetectPythonEnv)/,/endif()/d; /add_subdirectory(python)/d; /NeuraPythonModules/d' CMakeLists.txt; \
-    rm -rf /cgra/dataflow/build && mkdir -p /cgra/dataflow/build; \
-    cd /cgra/dataflow/build; \
-    export LLVM_BUILD_DIR=/cgra/llvm-project/build; \
-    cmake -G Ninja .. \
-      -DLLVM_DIR=/cgra/llvm-project/build/lib/cmake/llvm \
-      -DMLIR_DIR=/cgra/llvm-project/build/lib/cmake/mlir \
-      -DMLIR_SOURCE_DIR=/cgra/llvm-project/mlir \
-      -DMLIR_BINARY_DIR=/cgra/llvm-project/build \
-      -DCMAKE_CXX_FLAGS="-std=c++17"; \
-    ninja mlir-neura-opt; \
+    test -f "${CGRA_FLOW}/common/sverilog_gen.py" \
+      || { echo "The CGRA-Flow image predates common/sverilog_gen.py; rebuild it from CGRA-Flow master." >&2; exit 1; }; \
     mkdir -p /opt/bin /opt/lib /opt/benchmarks; \
-    cp /cgra/dataflow/build/tools/mlir-neura-opt/mlir-neura-opt /opt/bin/mlir-neura-opt; \
+    cp "${CGRA_FLOW}/dataflow/build/tools/mlir-neura-opt/mlir-neura-opt" /opt/bin/mlir-neura-opt; \
     strip --strip-unneeded /opt/bin/mlir-neura-opt; \
     ls -lh /opt/bin/mlir-neura-opt; \
     ldd /opt/bin/mlir-neura-opt; \
-    ldd /opt/bin/mlir-neura-opt | awk '/=> \/cgra\// {print $3}' | xargs -r -I{} cp -L {} /opt/lib/
+    ldd /opt/bin/mlir-neura-opt | awk '/=> \/WORK_REPO\// {print $3}' | xargs -r -I{} cp -L {} /opt/lib/; \
+    # Pins of the Python packages VectorCGRA needs, read from the image's venv.
+    /WORK_REPO/venv/bin/pip freeze \
+      | grep -iE '^(pymtl3|pymtl3-net|py|py-markdown-table|hypothesis|pytest|PyYAML)( @|==)' \
+      > /opt/requirements.txt; \
+    cat /opt/requirements.txt; \
+    grep -q '^pymtl3 @' /opt/requirements.txt
 
 RUN set -euo pipefail; \
-    BENCH_ROOT=/cgra/dataflow/test/benchmark/CGRA-Bench/kernels; \
+    BENCH_ROOT=${CGRA_FLOW}/dataflow/test/benchmark/CGRA-Bench/kernels; \
     OPT=/opt/bin/mlir-neura-opt; \
     \
     mkdir -p /opt/benchmarks/axpy /opt/benchmarks/bicg /opt/benchmarks/fft /opt/benchmarks/fir /opt/benchmarks/gemm /opt/benchmarks/gemv /opt/benchmarks/histogram /opt/benchmarks/relu /opt/benchmarks/spmv; \
     \
     # axpy
     clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c++17 \
-      -o /tmp/axpy-full.ll /cgra/dataflow/test/benchmark/axpy/axpy_int.cpp; \
+      -o /tmp/axpy-full.ll ${CGRA_FLOW}/dataflow/test/benchmark/axpy/axpy_int.cpp; \
     llvm-extract --rfunc=".*kernel.*" /tmp/axpy-full.ll -o /tmp/axpy-only.ll; \
     mlir-translate --import-llvm /tmp/axpy-only.ll -o /opt/benchmarks/axpy/axpy.mlir; \
     \
@@ -78,7 +74,7 @@ RUN set -euo pipefail; \
     \
     # gemv
     clang++ -S -emit-llvm -O3 -fno-vectorize -fno-unroll-loops -std=c++17 \
-      -o /tmp/gemv-full.ll /cgra/dataflow/test/benchmark/gemv/gemv_int.cpp; \
+      -o /tmp/gemv-full.ll ${CGRA_FLOW}/dataflow/test/benchmark/gemv/gemv_int.cpp; \
     llvm-extract --rfunc=".*kernel.*" /tmp/gemv-full.ll -o /tmp/gemv-only.ll; \
     mlir-translate --import-llvm /tmp/gemv-only.ll -o /opt/benchmarks/gemv/gemv.mlir; \
     \
@@ -117,50 +113,38 @@ RUN set -euo pipefail; \
       test -s "/opt/benchmarks/${b}/${b}_kernel.dot"; \
     done; \
     # Stage C/C++ sources, headers, and LLVM IR for built-in benchmarks (used by Zeonica simulation + C Golden)
-    cp /cgra/dataflow/test/benchmark/axpy/axpy_int.cpp /opt/benchmarks/axpy/source.cpp; \
+    cp ${CGRA_FLOW}/dataflow/test/benchmark/axpy/axpy_int.cpp /opt/benchmarks/axpy/source.cpp; \
     cp "${BENCH_ROOT}/bicg/bicg.c" /opt/benchmarks/bicg/source.c; \
     cp "${BENCH_ROOT}/bicg/"*.h /opt/benchmarks/bicg/ 2>/dev/null || true; \
     cp "${BENCH_ROOT}/fft/fft_int.c" /opt/benchmarks/fft/source.c; \
     cp "${BENCH_ROOT}/fir/fir_int.cpp" /opt/benchmarks/fir/source.cpp; \
     cp "${BENCH_ROOT}/gemm/gemm_int.c" /opt/benchmarks/gemm/source.c; \
     cp "${BENCH_ROOT}/gemm/"*.h /opt/benchmarks/gemm/ 2>/dev/null || true; \
-    cp /cgra/dataflow/test/benchmark/gemv/gemv_int.cpp /opt/benchmarks/gemv/source.cpp; \
+    cp ${CGRA_FLOW}/dataflow/test/benchmark/gemv/gemv_int.cpp /opt/benchmarks/gemv/source.cpp; \
     cp "${BENCH_ROOT}/histogram/histogram.cpp" /opt/benchmarks/histogram/source.cpp; \
     cp "${BENCH_ROOT}/relu/relu.c" /opt/benchmarks/relu/source.c; \
     cp "${BENCH_ROOT}/relu/"*.h /opt/benchmarks/relu/ 2>/dev/null || true; \
     cp "${BENCH_ROOT}/spmv/spmv.c" /opt/benchmarks/spmv/source.c; \
-    find /cgra/dataflow/test/benchmark -name "polybench.h" -exec sh -c 'for b in bicg gemm relu; do cp "$1" "/opt/benchmarks/${b}/"; done' _ {} \; 2>/dev/null || true; \
+    find ${CGRA_FLOW}/dataflow/test/benchmark -name "polybench.h" -exec sh -c 'for b in bicg gemm relu; do cp "$1" "/opt/benchmarks/${b}/"; done' _ {} \; 2>/dev/null || true; \
     for b in axpy bicg fft fir gemm gemv histogram relu spmv; do \
       cp "/tmp/${b}-full.ll" "/opt/benchmarks/${b}/kernel-full.ll"; \
     done; \
-    cp /cgra/dataflow/test/arch_spec/architecture.yaml /opt/benchmarks/default_architecture.yaml; \
+    cp ${CGRA_FLOW}/dataflow/test/arch_spec/architecture.yaml /opt/benchmarks/default_architecture.yaml; \
     rm -f /tmp/*.ll; \
     # Stage stripped clang/llvm-extract/mlir-translate + clang builtin headers for custom .c/.cpp upload
     for tool in clang llvm-extract mlir-translate; do \
       TOOL_PATH="$(command -v "$tool")"; \
       cp -L "$TOOL_PATH" "/opt/bin/$tool"; \
       strip --strip-unneeded "/opt/bin/$tool" || true; \
-      ldd "/opt/bin/$tool" | awk '/=> \/cgra\// {print $3}' | xargs -r -I{} cp -L {} /opt/lib/; \
+      ldd "/opt/bin/$tool" | awk '/=> \/WORK_REPO\// {print $3}' | xargs -r -I{} cp -L {} /opt/lib/; \
     done; \
     ln -sf clang /opt/bin/clang++; \
     mkdir -p /opt/clang-lib; \
-    if [ -d /cgra/llvm-project/build/lib/clang ]; then \
-      cp -a /cgra/llvm-project/build/lib/clang /opt/clang-lib/clang; \
-    fi; \
-    # Stage Python venv + VectorCGRA (without .git/caches) for low-memory direct SVerilog translation
-    if [ -n "${VECTORCGRA_REF}" ]; then \
-      git -C /cgra/VectorCGRA fetch origin; \
-      git -C /cgra/VectorCGRA fetch origin "${VECTORCGRA_REF}" || true; \
-      git -C /cgra/VectorCGRA checkout -f "${VECTORCGRA_REF}"; \
-      git -C /cgra/VectorCGRA submodule update --init --recursive; \
-      /cgra/venv/bin/pip install --no-cache-dir \
-        git+https://github.com/pymtl/pymtl3.git@23b906c0 \
-        git+https://github.com/cornell-brg/pymtl3-net.git@f843934; \
-    fi; \
-    cp -a /cgra/venv /opt/venv; \
-    find /opt/venv -type d -name "__pycache__" -prune -exec rm -rf {} +; \
-    mkdir -p /opt/VectorCGRA; \
-    tar -C /cgra/VectorCGRA --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
+    cp -a /WORK_REPO/llvm-project/lib/clang /opt/clang-lib/clang; \
+    # Stage VectorCGRA and CGRA-Flow's architecture converters / SVerilog generator
+    mkdir -p /opt/VectorCGRA /opt/CGRA-Flow; \
+    tar -C "${CGRA_FLOW}/VectorCGRA" --exclude='.git' --exclude='__pycache__' --exclude='build' --exclude='*.vcd' -cf - . | tar -C /opt/VectorCGRA -xf -; \
+    tar -C "${CGRA_FLOW}" --exclude='__pycache__' -cf - common | tar -C /opt/CGRA-Flow -xf -; \
     ls -lh /opt/bin /opt/benchmarks/*/*
 
 # ============================================
@@ -174,6 +158,20 @@ COPY runner/zeonica_runner/main.go /build/main.go
 RUN cd /build/zeonica \
     && CGO_ENABLED=0 go build -ldflags="-s -w" -o /opt/zeonica-runner /build/main.go \
     && ls -lh /opt/zeonica-runner
+
+# ============================================
+# Stage 1c: Python venv with the PyMTL3 pins of the CGRA-Flow image
+# ============================================
+FROM ubuntu:24.04 AS python-env
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git python3.12 python3.12-venv \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=extractor /opt/requirements.txt /tmp/requirements.txt
+RUN python3.12 -m venv /cgra/venv \
+    && /cgra/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
+    && find /cgra/venv -type d -name "__pycache__" -prune -exec rm -rf {} +
 
 # ============================================
 # Stage 2: Install Node 22 runner production dependencies
@@ -218,8 +216,9 @@ COPY --from=zeonica-builder /opt/zeonica-runner /usr/local/bin/zeonica-runner
 COPY --from=extractor /opt/clang-lib/ /usr/local/lib/
 COPY --from=extractor /opt/lib/ /opt/lib/
 COPY --from=extractor /opt/benchmarks/ /opt/benchmarks/
-COPY --from=extractor /opt/venv /cgra/venv
+COPY --from=python-env /cgra/venv /cgra/venv
 COPY --from=extractor /opt/VectorCGRA /cgra/VectorCGRA
+COPY --from=extractor /opt/CGRA-Flow /cgra/CGRA-Flow
 
 ENV LD_LIBRARY_PATH=/opt/lib \
     PORT=7860 \
@@ -229,6 +228,7 @@ ENV LD_LIBRARY_PATH=/opt/lib \
     ZEONICA_RUNNER_PATH=/usr/local/bin/zeonica-runner \
     DIRECT_BENCHMARKS_DIR=/opt/benchmarks \
     VECTORCGRA_ROOT=/cgra \
+    CGRA_FLOW_ROOT=/cgra/CGRA-Flow \
     VECTORCGRA_PYTHON_PATH=/cgra/venv/bin/python3 \
     PYTHONDONTWRITEBYTECODE=1 \
     JOBS_DIR=/tmp/cgra-jobs
@@ -241,12 +241,12 @@ COPY src/shared/ /app/src/shared/
 COPY runner/ /app/runner/
 COPY --from=node-deps /app/runner/node_modules /app/runner/node_modules
 
-# Build-time verification: Node, Graphviz, converter tests, FIR + disabled-tile mapping, and translation-only SVerilog
+# Build-time verification: Node, Graphviz, runner tests, FIR + disabled-tile mapping, and SVerilog of a 2x2 16-bit CGRA
 RUN set -e; \
     node --version; \
     dot -V; \
     /cgra/venv/bin/python3 --version; \
-    cd /app/runner && node --test 'converter/*.test.js' 'simulateExecutor.test.js'; \
+    cd /app/runner && node --test 'converter/*.test.js' 'simulateExecutor.test.js' 'toolDiagnostics.test.js'; \
     mkdir -p /tmp/smoke && cd /tmp/smoke && \
     /usr/local/bin/mlir-neura-opt /opt/benchmarks/fir/fir.mlir \
       --assign-accelerator \
@@ -310,35 +310,22 @@ RUN set -e; \
     " && \
     node --input-type=module -e " \
       import fs from 'fs'; \
-      import { convertArchitectureToVectorCGRAYaml } from '/app/runner/converter/vectorCgraConverter.js'; \
-      const yamlStr = convertArchitectureToVectorCGRAYaml({ \
-        architecture: { \
-          multiCgraRows: 2, multiCgraColumns: 2, \
-          CGRAs: [{ x: 0, y: 0, perCgraRows: 2, perCgraColumns: 2, sramBanks: 2 }] \
+      import { DEFAULT_FUNCTION_UNITS } from '/app/src/shared/functionalUnitMapping.js'; \
+      const pes = []; \
+      for (let y = 0; y < 2; y++) { \
+        for (let x = 0; x < 2; x++) { \
+          pes.push({ id: 'pe-' + x + '-' + y, x, y, tileFunctionalUnits: { ...DEFAULT_FUNCTION_UNITS, fadd: false, fmul: false, fdiv: false, fmul_fadd: false, fadd_fadd: false, vfmul: false } }); \
         } \
-      }); \
-      fs.writeFileSync('/tmp/smoke/vectorcgra_2x2.yaml', yamlStr, 'utf8'); \
+      } \
+      fs.writeFileSync('/tmp/smoke/project.json', JSON.stringify({ architecture: { \
+        multiCgraRows: 1, multiCgraColumns: 1, dataBitwidth: 16, \
+        CGRAs: [{ x: 0, y: 0, perCgraRows: 2, perCgraColumns: 2, configMemoryEntries: 16, PEs: pes }] \
+      } })); \
     " && \
-    mkdir -p /tmp/smoke/verilog && cd /tmp/smoke/verilog && \
-    printf '%s\n' \
-      "import sys" \
-      "sys.path.insert(0, '/cgra')" \
-      "from pymtl3.passes.backends.verilog import VerilogPlaceholderPass, VerilogTranslationPass" \
-      "from VectorCGRA.multi_cgra.test import MeshMultiCgraTemplateRTL_test" \
-      "from VectorCGRA.cgra.test import CgraTemplateRTL_test" \
-      "def _t(m, opts, duts=None):" \
-      "    for n in (duts or ['dut']):" \
-      "        getattr(m, n).set_metadata(VerilogTranslationPass.enable, True)" \
-      "    m.apply(VerilogPlaceholderPass())" \
-      "    m.apply(VerilogTranslationPass())" \
-      "    return m" \
-      "MeshMultiCgraTemplateRTL_test.config_model_with_cmdline_opts = _t" \
-      "MeshMultiCgraTemplateRTL_test.run_sim = lambda *a, **k: None" \
-      "CgraTemplateRTL_test.config_model_with_cmdline_opts = _t" \
-      "CgraTemplateRTL_test.run_sim = lambda *a, **k: None" \
-      "MeshMultiCgraTemplateRTL_test.test_simplified_multi_cgra({'test_verilog': '', 'test_yosys_verilog': '', 'dump_textwave': False, 'dump_vcd': False, 'dump_vtb': False, 'max_cycles': None}, '/tmp/smoke/vectorcgra_2x2.yaml')" \
-      > /tmp/smoke/smoke_verilog.py && \
-    /cgra/venv/bin/python3 /tmp/smoke/smoke_verilog.py && \
+    cd /cgra/CGRA-Flow && \
+    /cgra/venv/bin/python3 -m common.sverilog_gen --arch-json /tmp/smoke/project.json --out /tmp/smoke/verilog \
+      --vectorcgra-parent /cgra --single-cgra-only && \
+    grep -q 'module CgraTemplateRTL' /tmp/smoke/verilog/design.v && \
     ls -lh /tmp/smoke/verilog/*.v && \
     mkdir -p /tmp/smoke/custom && cd /tmp/smoke/custom && \
     printf '%s\n' \
