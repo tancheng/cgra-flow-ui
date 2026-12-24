@@ -7,7 +7,7 @@
 // A tile has that many data ports. It uses one port per neighbor offset it links to
 // (in either direction), and the cardinal ports facing the CGRA edge are
 // reserved for the data memory and inter-CGRA connections. Links between
-// non-adjacent tiles ("multi-hop links") can only take the remaining ports. Neura
+// non-adjacent tiles ("express links") can only take the remaining ports. Neura
 // and VectorCGRA apply the same rule when they read an architecture.
 
 /** Default per-tile port limit, and the most VectorCGRA tiles support. */
@@ -279,7 +279,7 @@ export const assertTilePorts = (defaults, linkOverrides = [], specs = new Map())
  * PEs). Bidirectional connections give one override per direction. Explicit
  * `arch.link_overrides` take precedence.
  *
- * A diagonal or multi-hop link that touches a disabled PE is left out.
+ * A diagonal or express link that touches a disabled PE is left out.
  *
  * Base links whose connection record is missing are not turned into removals:
  * agent-written payloads may list only some links, so a missing record does not
@@ -319,7 +319,7 @@ export const generateLinkOverrides = (arch) => {
     const sameCgra = src.cgraX === dst.cgraX && src.cgraY === dst.cgraY;
     const cardinalNeighbor = Math.abs(dst.tileX - src.tileX) + Math.abs(dst.tileY - src.tileY) === 1;
     if (!isDisabled && !(sameCgra && !cardinalNeighbor)) return;
-    // Neither Neura nor VectorCGRA builds a diagonal or multi-hop link to a
+    // Neither Neura nor VectorCGRA builds a diagonal or express link to a
     // disabled tile, so it is left out and takes no port.
     if (!isDisabled && (src.disabled || dst.disabled)) return;
 
