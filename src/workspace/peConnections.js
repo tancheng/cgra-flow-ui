@@ -12,7 +12,7 @@ export const createPeConnectionId = (source, destination) =>
   `${source.peId}:${source.direction}->${destination.peId}:${destination.direction}`;
 
 // Direction tag of links the user adds between any two PEs of a CGRA,
-// including non-adjacent ones ("skip links"), as opposed to the per-direction
+// including non-adjacent ones ("multi-hop links"), as opposed to the per-direction
 // toggles that link a PE to its nearest neighbor.
 export const CUSTOM_LINK_DIRECTION = 'link';
 

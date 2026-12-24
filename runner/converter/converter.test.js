@@ -461,7 +461,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     bidirectional
   });
 
-  it('exports skip links in both directions', () => {
+  it('exports multi-hop links in both directions', () => {
     const result = convertJsonToYaml(grid(3, 3, [link([0, 0], [2, 0])]));
     const pairs = result.link_overrides.map(
       (ov) => `${ov.src_tile_x},${ov.src_tile_y}->${ov.dst_tile_x},${ov.dst_tile_y}:${ov.existence}`
@@ -485,7 +485,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     // The Neura yaml carries the limit, 8 by default.
     assert.equal(convertJsonToYaml(grid(4, 4, two)).per_cgra_defaults.max_ports_per_tile, 8);
 
-    // maxPortsPerTile: 6 lets the mesh corner take two skip links, not three.
+    // maxPortsPerTile: 6 lets the mesh corner take two multi-hop links, not three.
     const limited = (links) => {
       const arch = grid(4, 4, links);
       arch.architecture.maxPortsPerTile = 6;
@@ -516,7 +516,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
     assert.deepEqual([sized(0, 'x').rows, sized(0, 'x').columns], [4, 4]);
   });
 
-  it('leaves out a skip link to a disabled PE', () => {
+  it('leaves out a multi-hop link to a disabled PE', () => {
     // Draw (0,0) -> (2,0), then disable (2,0): Neura and VectorCGRA build no
     // link to a disabled tile, so the yaml does not carry it.
     const arch = grid(3, 3, [link([0, 0], [2, 0])]);
@@ -526,7 +526,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
   });
 
   it('counts a ring as a mesh, the hardware VectorCGRA builds for it', () => {
-    // Interior tile (1,1) of a 4x4 has four mesh ports; five skip links make 9.
+    // Interior tile (1,1) of a 4x4 has four mesh ports; five multi-hop links make 9.
     const five = [[3, 3], [3, 1], [1, 3], [3, 2], [2, 3]].map((d) => link([1, 1], d, false));
     for (const topology of ['Ring', 'Mesh']) {
       assert.throws(() => convertJsonToYaml(grid(4, 4, five, topology)), /Tile \(1, 1\) needs 9 ports/);
@@ -536,7 +536,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
 
   it('counts king mesh diagonals and leaves inter-CGRA links out in the UI', () => {
     const king = grid(3, 3, [link([0, 0], [2, 0])], 'KingMesh').architecture;
-    // Corner (0,0): reserved W and S, N, E, NE, plus the skip link.
+    // Corner (0,0): reserved W and S, N, E, NE, plus the multi-hop link.
     assert.equal(computeTilePortUsage(king).get('pe-0-0').count, 6);
     const mesh = grid(3, 3, [link([0, 0], [2, 0])]).architecture;
     assert.equal(computeTilePortUsage(mesh).get('pe-0-0').count, 5);
@@ -557,7 +557,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
         }]
       }
     };
-    // Exported as king_mesh, interior (1,1) has 8 base ports plus the skip link.
+    // Exported as king_mesh, interior (1,1) has 8 base ports plus the multi-hop link.
     assert.throws(() => convertJsonToYaml(arch), /CGRA \(1, 0\) Tile \(1, 1\) needs 9 ports/);
     assert.equal(computeTilePortUsage(arch.architecture).get('c1-1-1').count, 9);
   });
@@ -571,7 +571,7 @@ describe('Architecture Converter - Links between non-adjacent PEs', () => {
       source: { peId: 'c1-2-2', direction: 'link' }, destination: { peId: `c1-${b}`, direction: 'link' }, bidirectional: false
     });
     // Neura builds CGRA (1,0) as 4x4 too (the first CGRA's size), where (2,2)
-    // is interior: eight king mesh ports plus three skip links.
+    // is interior: eight king mesh ports plus three multi-hop links.
     const arch = {
       architecture: {
         multiCgraRows: 1, multiCgraColumns: 2,
@@ -602,7 +602,7 @@ describe('Custom links and the base topology', () => {
     assert.equal(isBaseNeighbor(at(0, 0, 'KingMesh'), at(1, 1, 'KingMesh')), true);
   });
 
-  it('still offers diagonals on a mesh and skip links', () => {
+  it('still offers diagonals on a mesh and multi-hop links', () => {
     assert.equal(isBaseNeighbor(at(0, 0, 'Mesh'), at(1, 1, 'Mesh')), false);
     assert.equal(isBaseNeighbor(at(0, 0, 'KingMesh'), at(2, 0, 'KingMesh')), false);
   });
